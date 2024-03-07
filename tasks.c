@@ -64,10 +64,6 @@ volatile int g_currentTaskIdx = 0;
  * automatically be set to 0 when the first task is started. */
 volatile uint64_t ullCriticalNesting = 9999ULL;
 
-/* Saved as part of the task context.  If ullPortTaskHasFPUContext is non-zero
- * then floating point context must be saved and restored for the task. */
-volatile uint64_t ullPortTaskHasFPUContext = 0;
-
 /* Set to 1 to pend a context switch from an ISR. */
 volatile uint64_t ullPortYieldRequired = 0;
 
@@ -186,9 +182,6 @@ StackType_t * pxPortInitialiseStack( StackType_t * pxTopOfStack,
     *pxTopOfStack = portNO_CRITICAL_NESTING;
     pxTopOfStack--;
 
-    /* The task will start without a floating point context.  A task that uses
-     * the floating point hardware must call vPortTaskUsesFPU() before executing
-     * any floating point instructions. */
     *pxTopOfStack = portNO_FLOATING_POINT_CONTEXT;
 
     return pxTopOfStack;
@@ -282,16 +275,5 @@ void vPortExitCritical( void ) /* PRIVILEGED_FUNCTION */
     {
         portENABLE_INTERRUPTS();
     }
-}
-
-
-void vPortTaskUsesFPU( void )
-{
-    /* A task is registering the fact that it needs an FPU context.  Set the
-     * FPU flag (which is saved as part of the task context). */
-    ullPortTaskHasFPUContext = 1;
-
-    /* Consider initialising the FPSR here - but probably not necessary in
-     * AArch64. */
 }
 

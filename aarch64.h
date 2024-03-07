@@ -9,6 +9,11 @@
 #if !defined(_AARCH64_H)
 #define  _AARCH64_H 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
 /* CurrentEL, Current Exception Level */
 #define CURRENT_EL_MASK		0x3
 #define CURRENT_EL_SHIFT	2
@@ -69,4 +74,9 @@ uint64_t raw_read_cntvct_el0(void);
 uint64_t raw_read_cntv_cval_el0(void);
 void raw_write_cntv_cval_el0(uint64_t cntv_cval_el0);
 
+#ifdef __cplusplus
+}
+#endif
+
 #endif  /*  _AARCH64_H   */
+

@@ -6,11 +6,8 @@
 .extern vTaskSwitchContext
 .extern IRQInterrupt
 .extern ullPortInterruptNesting
-.extern ullPortTaskHasFPUContext
 .extern ullCriticalNesting
 .extern ullPortYieldRequired
-.extern ullICCEOIR
-.extern ullICCIAR
 .extern vPortRestoreTaskContext
 
 .global IRQInterruptHandler
@@ -51,32 +48,7 @@
     LDR     X0, ullCriticalNestingConst
     LDR     X3, [X0]
 
-    /* Save the FPU context indicator. */
-    LDR     X0, ullPortTaskHasFPUContextConst
-    LDR     X2, [X0]
-
-    /* Save the FPU context, if any (32 128-bit registers). */
-    CMP     X2, #0
-    B.EQ    1f
-    STP     Q0, Q1, [SP,#-0x20]!
-    STP     Q2, Q3, [SP,#-0x20]!
-    STP     Q4, Q5, [SP,#-0x20]!
-    STP     Q6, Q7, [SP,#-0x20]!
-    STP     Q8, Q9, [SP,#-0x20]!
-    STP     Q10, Q11, [SP,#-0x20]!
-    STP     Q12, Q13, [SP,#-0x20]!
-    STP     Q14, Q15, [SP,#-0x20]!
-    STP     Q16, Q17, [SP,#-0x20]!
-    STP     Q18, Q19, [SP,#-0x20]!
-    STP     Q20, Q21, [SP,#-0x20]!
-    STP     Q22, Q23, [SP,#-0x20]!
-    STP     Q24, Q25, [SP,#-0x20]!
-    STP     Q26, Q27, [SP,#-0x20]!
-    STP     Q28, Q29, [SP,#-0x20]!
-    STP     Q30, Q31, [SP,#-0x20]!
-
-1:
-    /* Store the critical nesting count and FPU context indicator. */
+    /* Store the critical nesting count */
     STP     X2, X3, [SP, #-0x10]!
 
     LDR     X0, pxCurrentTCBConst
@@ -102,8 +74,7 @@
     LDR     X0, [X1]
     MOV     SP, X0
 
-    LDP     X2, X3, [SP], #0x10  /* Critical nesting and FPU context. */
-
+    LDP     X2, X3, [SP], #0x10  /* Critical nesting */
 
     /* Set the PMR register to be correct for the current critical nesting
     depth. */
@@ -113,31 +84,6 @@
     ISB     SY
     STR     X3, [X0]                    /* Restore the task's critical nesting count. */
 
-
-    /* Restore the FPU context indicator. */
-    LDR     X0, ullPortTaskHasFPUContextConst
-    STR     X2, [X0]
-
-    /* Restore the FPU context, if any. */
-    CMP     X2, #0
-    B.EQ    1f
-    LDP     Q30, Q31, [SP], #0x20
-    LDP     Q28, Q29, [SP], #0x20
-    LDP     Q26, Q27, [SP], #0x20
-    LDP     Q24, Q25, [SP], #0x20
-    LDP     Q22, Q23, [SP], #0x20
-    LDP     Q20, Q21, [SP], #0x20
-    LDP     Q18, Q19, [SP], #0x20
-    LDP     Q16, Q17, [SP], #0x20
-    LDP     Q14, Q15, [SP], #0x20
-    LDP     Q12, Q13, [SP], #0x20
-    LDP     Q10, Q11, [SP], #0x20
-    LDP     Q8, Q9, [SP], #0x20
-    LDP     Q6, Q7, [SP], #0x20
-    LDP     Q4, Q5, [SP], #0x20
-    LDP     Q2, Q3, [SP], #0x20
-    LDP     Q0, Q1, [SP], #0x20
-1:
     LDP     X2, X3, [SP], #0x10  /* SPSR and ELR. */
 
     /* Restore the SPSR. */
@@ -325,7 +271,6 @@ Exit_IRQ_No_Context_Switch:
 .align 8
 pxCurrentTCBConst: .dword pxCurrentTCB
 ullCriticalNestingConst: .dword ullCriticalNesting
-ullPortTaskHasFPUContextConst: .dword ullPortTaskHasFPUContext
 ullPortInterruptNestingConst: .dword ullPortInterruptNesting
 ullPortYieldRequiredConst: .dword ullPortYieldRequired
 

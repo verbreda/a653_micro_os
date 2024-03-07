@@ -1,10 +1,5 @@
 #include <stdint.h>
-#include "board.h"
-#include "gic_v3.h"
-#include "aarch64.h"
-#include "uart.h"
 #include "timer.h"
-
 #include "printf.h"
 #include "task.h"
 
@@ -35,7 +30,7 @@ __attribute__((weak)) void* _sbrk ( int32_t incr )
 }
 
 
-#include <stdlib.h>
+#include <cstdlib>
 
 #define STACK_DEPTH 0x100u
 
@@ -44,9 +39,6 @@ static StackType_t task2Stack[STACK_DEPTH];
 
 void task1(void)
 {
-    vPortTaskUsesFPU();
-
-    //Idle task
     static uint64_t a =0;
     while(1)
     {
@@ -60,9 +52,6 @@ void task1(void)
 }
 void task2(void)
 {
-    vPortTaskUsesFPU();
-
-    //Idle task
     static uint64_t b =0;
     while(1)
     {
@@ -73,11 +62,9 @@ void task2(void)
        sleep(1);
     }
 }
-
+#if 1
 int main(void) 
 {
-    vPortTaskUsesFPU();
-
     CreateTask("task 1", task1, task1Stack, STACK_DEPTH);
     CreateTask("task 2", task2, task2Stack, STACK_DEPTH);
 
@@ -86,18 +73,10 @@ int main(void)
     vPortRestoreTaskContext();
 
     
+    //Should never get here
+    printf("ERROR: something went wrong\r\n");
 
-    //Idle task
-    static uint32_t a =0;
-    while(1)
-    {
-       a++;
-       portDISABLE_INTERRUPTS();
-       printf("Seconds %u\r\n", (uint32_t)a);
-       portENABLE_INTERRUPTS();
-       sleep(1);
-    }
     return 0;
 }
 
-
+#endif

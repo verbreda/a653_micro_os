@@ -9,6 +9,11 @@
 #if !defined(_BOARD_H)
 #define  _BOARD_H 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
 /*
  * GIC on QEMU Virt 
  */
@@ -33,4 +38,12 @@
 #define GIC_PRI_MASK				(0x0f)
 
 #define TIMER_IRQ					(27)  /** Timer IRQ  */
+
+
+#ifdef __cplusplus
+}
+#endif
+
+
 #endif  /* _BOARD_H */
+

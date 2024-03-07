@@ -1,8 +1,3 @@
-# Test commands.
-#	make run
-#	Ctrl-A X (Exit)
-
-
 IMAGE := kernel.elf
 
 # MACHINES: virt, xlnx-zcu102, xilinx-zynq-a9, raspi3b
@@ -10,16 +5,43 @@ MACHINE=virt
 CPU=cortex-a53
 
 CROSS = aarch64-linux-gnu
-CC = ${CROSS}-gcc
-AS = ${CROSS}-as
-LD = ${CROSS}-ld
+CC = ${CROSS}-g++
+LD = ${CROSS}-g++
 OBJDUMP = ${CROSS}-objdump
-CFLAGS =  -mcpu=${CPU} -Wall -Wextra -g -ffunction-sections -fdata-sections -fPIC -MMD -MP -DPRINTF_INCLUDE_CONFIG_H
-LFLAGS = -T linker.ld -N -L/usr/lib/gcc-cross/aarch64-linux-gnu/12 -lgcc
 
-INCLUDES = -I. -I/usr/lib/gcc-cross/aarch64-linux-gnu/12/include
+DEFINES = -DPRINTF_INCLUDE_CONFIG_H -DDEBUG
 
-ASM_FLAGS = -mcpu=${CPU} -g -DPRINTF_INCLUDE_CONFIG_H
+CFLAGS = ${DEFINES} \
+	-mcpu=cortex-a53+fp+simd \
+	-mabi=lp64 \
+	-mstrict-align \
+	-mfix-cortex-a53-835769 \
+	-mfix-cortex-a53-843419 \
+	-Wall \
+	-g \
+	-O0 \
+	-Wno-int-to-pointer-cast \
+	-Wno-unused-but-set-variable \
+	-fdata-sections \
+	-ffunction-sections
+
+LFLAGS = \
+	-L/usr/lib/gcc-cross/aarch64-linux-gnu/12 \
+	-Wl,--gc-sections \
+	-Wl,--build-id=none \
+	-lstdc++ \
+	-lgcc \
+	-lgcc_s \
+	-lm \
+	-lc \
+	-mcpu=${CPU} \
+	-T linker.ld
+
+
+CPPFLAGS = -g -O0 -gdwarf-2 -mcpu=${CPU} -Wall -Wextra -march=armv8-a -static -fno-rtti -fno-exceptions -ffunction-sections -fdata-sections ${DEFINES}
+
+#LFLAGS = -nostartfiles -ffreestanding -mthumb -mcpu=${CPU} -Wall -Wextra -g -O0 -ffunction-sections -fdata-sections -MMD -MP -Xlinker --gc-sections -T linker.ld -L/usr/lib/gcc-cross/aarch64-linux-gnu/12
+INCLUDES = -I. -I/usr/include/newlib -I/usr/include/newlib/c++/12.2.1 -I/usr/include/newlib/c++/12.2.1/arm-none-eabi
 
 SRC_DIR=.
 BUILD_DIR=./build
@@ -42,11 +64,13 @@ $(BUILD_DIR)/$(IMAGE): $(OBJS)
 	${OBJDUMP} -D $@ > $(BUILD_DIR)/kernel.list
 
 $(BUILD_DIR)/%.S.o: %.S
-	# ${AS} ${ASM_FLAGS} -c $< -o $@
 	$(CC) ${CFLAGS} ${INCLUDES} -c $< -o $@			# for include header file in assembly
 
 $(BUILD_DIR)/%.c.o: %.c
 	$(CC) ${CFLAGS} ${INCLUDES} -c $< -o $@
+
+$(BUILD_DIR)/%.cpp.o: %.cpp
+	$(CC) ${CPPFLAGS} ${INCLUDES} -c $< -o $@
 
 run:
 	$(MAKE) $(BUILD_DIR)/$(IMAGE)
@@ -61,13 +85,7 @@ connect_debug:
 	echo "Run target remote localhost:1234"
 	gdb-multiarch $(BUILD_DIR)/$(IMAGE)
 
-gen_tags:
-	./gen_tags.sh
-
-clean_tags:
-	rm -rf tags cscope*
-
 clean:
 	rm -f $(BUILD_DIR)/*
 
-.PHONY: run gen_tags clean_tags clean
+.PHONY: run clean

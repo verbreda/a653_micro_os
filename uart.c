@@ -8,6 +8,23 @@ void _putchar(char c)
     uart_putc(c);
 }
 
+int _write(int file, const char *ptr, int len)
+{
+    int count = len;
+    
+    if((file == 1) || (file == 2))
+    {
+        while (count > 0) 
+        {
+            uart_putc(*ptr);
+            ++ptr;
+            --count;
+        }
+    }
+
+    return len;
+}
+
 void uart_putc(const char c)
 {
 	// Wait for UART to become ready to transmit.

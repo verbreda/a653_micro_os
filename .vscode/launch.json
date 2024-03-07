@@ -15,7 +15,7 @@
             "gdbpath": "/usr/bin/gdb-multiarch",
             "autorun": [
                 "symbol-file ./build/kernel.elf",
-                "b main",
+                "b __libc_init_array",
                 "display/i $pc",
                 "set disassemble-next-line on"
             ]

@@ -8,7 +8,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "task.h"
+
 
 #define portDISABLE_INTERRUPTS()                       \
     __asm volatile ( "MSR DAIFSET, #2" ::: "memory" ); \
@@ -68,8 +68,6 @@ typedef struct tskTaskControlBlock
 TaskHandle_t CreateTask(const char * name, TaskFunction_t pxTaskCode, 
     StackType_t * const puxStackBuffer, const configSTACK_DEPTH_TYPE uxStackDepth);
 
-void vPortTaskUsesFPU( void );
-
 void vPortYield( void );
 
 void vPortEnterCritical( void ) ;
@@ -78,9 +76,12 @@ void vPortExitCritical( void ) ;
 
 void vPortRestoreTaskContext( void );
 
+void vTaskSwitchContext( void );
+
 void resched(void);
 
 #ifdef __cplusplus
     }
 #endif
+
 #endif

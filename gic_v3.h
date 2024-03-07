@@ -18,6 +18,10 @@
 #if !defined(_GIC_V3_H)
 #define _GIC_V3_H 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #if !defined(_BOARD_H)
 #error "Include board.h before this header file."
 #endif  /* !_BOARD_H */
@@ -133,4 +137,12 @@ int gic_v3_find_pending_irq(irq_no *irqp);
 void gicd_disable_int(irq_no irq);
 void gicd_enable_int(irq_no irq);
 void gicd_clear_pending(irq_no irq);
+
+
+
+#ifdef __cplusplus
+}
+#endif
+
+
 #endif  /* _GIC_V3_H */

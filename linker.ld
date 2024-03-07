@@ -170,30 +170,14 @@ SECTIONS
 
 .eh_framehdr : {
    __eh_framehdr_start = .;
+   __ehdr_start = .;
    *(.eh_framehdr)
    __eh_framehdr_end = .;
+   __ehdr_end = .;
 } > ram
 
 .gcc_except_table : {
    *(.gcc_except_table)
-} > ram
-
-.mmu_tbl0 (ALIGN(4096)) : {
-   __mmu_tbl0_start = .;
-   *(.mmu_tbl0)
-   __mmu_tbl0_end = .;
-} > ram
-
-.mmu_tbl1 (ALIGN(4096)) : {
-   __mmu_tbl1_start = .;
-   *(.mmu_tbl1)
-   __mmu_tbl1_end = .;
-} > ram
-
-.mmu_tbl2 (ALIGN(4096)) : {
-   __mmu_tbl2_start = .;
-   *(.mmu_tbl2)
-   __mmu_tbl2_end = .;
 } > ram
 
 .ARM.exidx : {

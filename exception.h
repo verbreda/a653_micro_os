@@ -1,6 +1,9 @@
 #if !defined(_EXCEPTION_H)
 #define _EXCEPTION_H 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 void IRQInterrupt(void);
 void FIQInterrupt(void);
@@ -16,6 +19,10 @@ void SErrorInterrupt(void);
 
 #if !defined(ASM_FILE)
 #include <stdint.h>
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* !ASM_FILE */
 #endif /* _EXCEPTION_H */

@@ -8,7 +8,6 @@
 .globl IRQInterrupt
 .globl SErrorInterrupt
 .globl SynchronousInterrupt
-.globl FPUStatus
 
 .org 0
 
@@ -66,19 +65,5 @@ _vector_table:
 
 .org (VBAR + 0x780)
 	b	.
-
-
-
-.set FPUContextSize, 528
-
-.align 8
-/* Array to store floating point registers */
-FPUContext: .skip FPUContextSize
-
-/* Stores address for floating point context array */
-FPUContextBase: .skip 8
-
-FPUStatus: .skip 1
-
 
 .end
