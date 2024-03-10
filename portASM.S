@@ -3,24 +3,22 @@
 /* Variables and functions. */
 
 .extern pxCurrentTCB
-.extern vTaskSwitchContext
+.extern SwitchContext
 .extern IRQInterrupt
 .extern ullPortInterruptNesting
-.extern ullCriticalNesting
+//.extern ullCriticalNesting
 .extern ullPortYieldRequired
-.extern vPortRestoreTaskContext
+.extern StartScheduler
 
 .global IRQInterruptHandler
 .global SWIInterruptHandler
-.global vPortRestoreTaskContext
+.global StartScheduler
 
 
-.macro portSAVE_CONTEXT
-
+.macro SAVE_CONTEXT
     /* Switch to use the EL0 stack pointer. */
     MSR     SPSEL, #1
 
-    /* Save the entire context. */
     STP     X0, X1, [SP, #-0x10]!
     STP     X2, X3, [SP, #-0x10]!
     STP     X4, X5, [SP, #-0x10]!
@@ -38,21 +36,20 @@
     STP     X28, X29, [SP, #-0x10]!
     STP     X30, XZR, [SP, #-0x10]!
 
-    /* Save the SPSR. */
-    MRS     X3, SPSR_EL1
-    MRS     X2, ELR_EL1
+    MRS     X0, ELR_EL1
+    MRS     X1, SPSR_EL1
+    STP     X0, X1, [SP, #-0x10]!
 
-    STP     X2, X3, [SP, #-0x10]!
-
-    /* Save the critical section nesting depth. */
-    LDR     X0, ullCriticalNestingConst
-    LDR     X3, [X0]
+    // /* Save the critical section nesting depth. */
+    // LDR     X0, ullCriticalNestingConst
+    // LDR     X3, [X0]
 
     /* Store the critical nesting count */
-    STP     X2, X3, [SP, #-0x10]!
+    //STP     XZR, XZR, [SP, #-0x10]!
 
     LDR     X0, pxCurrentTCBConst
     LDR     X1, [X0]
+
     MOV     X0, SP   /* Move SP into X0 for saving. */
     STR     X0, [X1]
 
@@ -63,7 +60,9 @@
 
 ; /**********************************************************************/
 
-.macro portRESTORE_CONTEXT
+.macro RESTORE_CONTEXT
+    DSB     SY
+    ISB     SY
 
     /* Switch to use the EL1 stack pointer. */
     MSR     SPSEL, #1
@@ -74,22 +73,11 @@
     LDR     X0, [X1]
     MOV     SP, X0
 
-    LDP     X2, X3, [SP], #0x10  /* Critical nesting */
-
-    /* Set the PMR register to be correct for the current critical nesting
-    depth. */
-    LDR     X0, ullCriticalNestingConst /* X0 holds the address of ullCriticalNesting. */
-
-    DSB     SY                          /* _RB_Barriers probably not required here. */
-    ISB     SY
-    STR     X3, [X0]                    /* Restore the task's critical nesting count. */
-
-    LDP     X2, X3, [SP], #0x10  /* SPSR and ELR. */
-
+    LDP     X0, X1, [SP], #0x10  /* ELR and SPSR */
     /* Restore the SPSR. */
-    MSR     SPSR_EL1, X3
+    MSR     SPSR_EL1, X1
     /* Restore the ELR. */
-    MSR     ELR_EL1, X2
+    MSR     ELR_EL1, X0
 
     LDP     X30, XZR, [SP], #0x10
     LDP     X28, X29, [SP], #0x10
@@ -116,6 +104,13 @@
     .endm
 
 
+.align 8
+.type Yield, %function
+Yield:
+    SAVE_CONTEXT
+    BL SwitchContext
+    RESTORE_CONTEXT
+
 /******************************************************************************
  * SWIInterruptHandler handler is used to perform a context switch.
  *****************************************************************************/
@@ -123,33 +118,30 @@
 .type SWIInterruptHandler, %function
 SWIInterruptHandler:
     /* Save the context of the current task and select a new task to run. */
-    portSAVE_CONTEXT
+    SAVE_CONTEXT
     MRS     X0, ESR_EL1
     LSR     X1, X0, #26
 
     CMP     X1, #0x15   /* 0x15 = SVC instruction. */
 
     B.NE    Abort
-    BL      vTaskSwitchContext
+    BL      SwitchContext
 
-    portRESTORE_CONTEXT
+    RESTORE_CONTEXT
 
 Abort:
     /* Full ESR is in X0, exception class code is in X1. */
     B       .
 
-/******************************************************************************
- * vPortRestoreTaskContext is used to start the scheduler.
- *****************************************************************************/
 .align 8
-.type vPortRestoreTaskContext, %function
-vPortRestoreTaskContext:
+.type StartScheduler, %function
+StartScheduler:
 
     DSB     SY
     ISB     SY
 
     /* Start the first task. */
-    portRESTORE_CONTEXT
+    RESTORE_CONTEXT
 
 
 /******************************************************************************
@@ -173,19 +165,9 @@ IRQInterruptHandler:
 
     /* Save the SPSR and ELR. */
 
-    MRS     X3, SPSR_EL1
     MRS     X2, ELR_EL1
-
+    MRS     X3, SPSR_EL1
     STP     X2, X3, [SP, #-0x10]!
-
-    /* Increment the interrupt nesting counter. */
-    LDR     X5, ullPortInterruptNestingConst
-    LDR     X1, [X5]    /* Old nesting count in X1. */
-    ADD     X6, X1, #1
-    STR     X6, [X5]    /* Address of nesting count variable in X5. */
-
-    /* Maintain the interrupt nesting information across the function call. */
-    STP     X1, X5, [SP, #-0x10]!
 
     /* Disable interrupts. */
     MSR     DAIFSET, #2
@@ -197,15 +179,6 @@ IRQInterruptHandler:
 
     DSB     SY
     ISB     SY
-
-
-    /* Restore the critical nesting count. */
-    LDP     X1, X5, [SP], #0x10
-    STR     X1, [X5]
-
-    /* Has interrupt nesting unwound? */
-    CMP     X1, #0
-    B.NE    Exit_IRQ_No_Context_Switch
 
     /* Is a context switch required? */
     LDR     X0, ullPortYieldRequiredConst
@@ -239,9 +212,9 @@ IRQInterruptHandler:
     LDP     X0, X1, [SP], #0x10
 
     /* Save the context of the current task and select a new task to run. */
-    portSAVE_CONTEXT
-    BL vTaskSwitchContext
-    portRESTORE_CONTEXT
+    SAVE_CONTEXT
+    BL SwitchContext
+    RESTORE_CONTEXT
 
 Exit_IRQ_No_Context_Switch:
     /* Restore volatile registers. */
@@ -270,7 +243,6 @@ Exit_IRQ_No_Context_Switch:
 
 .align 8
 pxCurrentTCBConst: .dword pxCurrentTCB
-ullCriticalNestingConst: .dword ullCriticalNesting
 ullPortInterruptNestingConst: .dword ullPortInterruptNesting
 ullPortYieldRequiredConst: .dword ullPortYieldRequired
 

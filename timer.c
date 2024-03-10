@@ -22,7 +22,7 @@ void TickSetCallback(TickHandler_t callback)
 
 void timer_handler(void)
 {
-    disable_irq();
+    DISABLE_INTERRUPTS();
 	disable_cntv();
     g_ticksPerSec = raw_read_cntfrq_el0();
     gicd_clear_pending(TIMER_IRQ);
@@ -39,7 +39,7 @@ void timer_handler(void)
 	raw_write_cntv_cval_el0(cnt + ticksPerMS);
 
     enable_cntv();
-    enable_irq();
+    ENABLE_INTERRUPTS();
 }
 
 
@@ -51,7 +51,7 @@ void TimerStart(void)
 	uint64_t ticksPerMS = g_ticksPerSec / configTICK_RATE_HZ;
 	raw_write_cntv_cval_el0(raw_read_cntvct_el0() + ticksPerMS);
 	enable_cntv();
-	enable_irq();
+	ENABLE_INTERRUPTS();
 }
 
 

@@ -4,32 +4,6 @@
 #include "task.h"
 
 
-extern uint8_t _heap_start[];
-extern uint8_t _heap_end[];
-
-__attribute__((weak)) void* _sbrk ( int32_t incr )
-{
-  static uint8_t *heap = NULL;
-  uint8_t *prev_heap;
-  static uint8_t *HeapEndPtr = (uint8_t *)&_heap_end;
-  void* Status;
-
-  if (heap == NULL) {
-    heap = (uint8_t *)&_heap_start;
-  }
-  prev_heap = heap;
-
-  	if (((heap + incr) <= HeapEndPtr) && (prev_heap != NULL)) {
-  heap += incr;
-	  Status = (void*) ((void *)prev_heap);
-  	} else {
-	  Status = (void*) -1;
-  }
-
-  return Status;
-}
-
-
 #include <cstdlib>
 
 #define STACK_DEPTH 0x100u
@@ -43,9 +17,9 @@ void task1(void)
     while(1)
     {
        a++;
-       portDISABLE_INTERRUPTS();
+       EnterCritical();
        printf("Task 1 Seconds %u\r\n", (uint32_t)a);
-       portENABLE_INTERRUPTS();
+       ExitCritical();
        sleep(1);
     }
 
@@ -56,13 +30,13 @@ void task2(void)
     while(1)
     {
        b++;
-       portDISABLE_INTERRUPTS();
+       EnterCritical();
        printf("Task 2 Seconds %u\r\n", (uint32_t)b);
-       portENABLE_INTERRUPTS();
+       ExitCritical();
        sleep(1);
     }
 }
-#if 1
+
 int main(void) 
 {
     CreateTask("task 1", task1, task1Stack, STACK_DEPTH);
@@ -70,7 +44,7 @@ int main(void)
 
 
     TimerStart();
-    vPortRestoreTaskContext();
+    StartScheduler();
 
     
     //Should never get here
@@ -79,4 +53,3 @@ int main(void)
     return 0;
 }
 
-#endif

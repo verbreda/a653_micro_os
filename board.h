@@ -1,11 +1,4 @@
-/* -*- mode: c; coding:utf-8 -*- */
-/**********************************************************************/
-/*  OS kernel sample                                                  */
-/*  Copyright 2014 Takeharu KATO                                      */
-/*                                                                    */
-/*  Board specific definitions                                        */
-/*                                                                    */
-/**********************************************************************/
+
 #if !defined(_BOARD_H)
 #define  _BOARD_H 
 

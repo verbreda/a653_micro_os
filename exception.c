@@ -18,7 +18,17 @@ void IRQInterrupt(void)
         {
             timer_handler();
         }
+        else
+        {
+            static volatile int bob=3;
+            bob+=3;
+        }
         gicd_enable_int(irq);			/* unmask this irq line */
+    }
+    else
+    {
+        static volatile int bob2=3;
+            bob2+=3;
     }
 }
 

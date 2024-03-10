@@ -9,13 +9,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-
-#define portDISABLE_INTERRUPTS()                       \
+#define DISABLE_INTERRUPTS()                       \
     __asm volatile ( "MSR DAIFSET, #2" ::: "memory" ); \
     __asm volatile ( "DSB SY" );                       \
     __asm volatile ( "ISB SY" );
 
-#define portENABLE_INTERRUPTS()                        \
+#define ENABLE_INTERRUPTS()                        \
     __asm volatile ( "MSR DAIFCLR, #2" ::: "memory" ); \
     __asm volatile ( "DSB SY" );                       \
     __asm volatile ( "ISB SY" );
@@ -26,7 +25,7 @@
 
 typedef void (* TaskFunction_t)( void);
 
-#define portSTACK_TYPE size_t
+#define portSTACK_TYPE uint64_t
 #define configSTACK_DEPTH_TYPE StackType_t
 typedef portSTACK_TYPE StackType_t;
 
@@ -62,21 +61,19 @@ typedef struct tskTaskControlBlock
 } * TaskHandle_t;
 
 
-#define portNVIC_INT_CTRL_REG     ( *( ( volatile uint32_t * ) 0xe000ed04 ) )
-#define portNVIC_PENDSVSET_BIT    ( 1UL << 28UL )
 
 TaskHandle_t CreateTask(const char * name, TaskFunction_t pxTaskCode, 
     StackType_t * const puxStackBuffer, const configSTACK_DEPTH_TYPE uxStackDepth);
 
-void vPortYield( void );
+void Yield( void );
 
-void vPortEnterCritical( void ) ;
+void EnterCritical( void ) ;
 
-void vPortExitCritical( void ) ;
+void ExitCritical( void ) ;
 
-void vPortRestoreTaskContext( void );
+void StartScheduler( void );
 
-void vTaskSwitchContext( void );
+void SwitchContext( void );
 
 void resched(void);
 

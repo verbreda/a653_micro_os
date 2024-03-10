@@ -40,8 +40,8 @@ LFLAGS = \
 
 CPPFLAGS = -g -O0 -gdwarf-2 -mcpu=${CPU} -Wall -Wextra -march=armv8-a -static -fno-rtti -fno-exceptions -ffunction-sections -fdata-sections ${DEFINES}
 
-#LFLAGS = -nostartfiles -ffreestanding -mthumb -mcpu=${CPU} -Wall -Wextra -g -O0 -ffunction-sections -fdata-sections -MMD -MP -Xlinker --gc-sections -T linker.ld -L/usr/lib/gcc-cross/aarch64-linux-gnu/12
-INCLUDES = -I. -I/usr/include/newlib -I/usr/include/newlib/c++/12.2.1 -I/usr/include/newlib/c++/12.2.1/arm-none-eabi
+LFLAGS = -nostartfiles -ffreestanding -mcpu=${CPU} -Wall -Wextra -g -O0 -ffunction-sections -fdata-sections -MMD -MP -Xlinker --gc-sections -T linker.ld -L/usr/lib/gcc-cross/aarch64-linux-gnu/12
+INCLUDES = -I. -I/usr/include -I/usr/include/c++/12
 
 SRC_DIR=.
 BUILD_DIR=./build
