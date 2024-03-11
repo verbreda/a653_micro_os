@@ -2,17 +2,16 @@
 
 /* Variables and functions. */
 
-.extern pxCurrentTCB
-.extern SwitchContext
+.extern g_pRunningTask
+.extern RescheduleNow
 .extern IRQInterrupt
 .extern ullPortInterruptNesting
 //.extern ullCriticalNesting
 .extern ullPortYieldRequired
-.extern StartScheduler
 
 .global IRQInterruptHandler
 .global SWIInterruptHandler
-.global StartScheduler
+.global StartFirstTask
 
 
 .macro SAVE_CONTEXT
@@ -47,7 +46,7 @@
     /* Store the critical nesting count */
     //STP     XZR, XZR, [SP, #-0x10]!
 
-    LDR     X0, pxCurrentTCBConst
+    LDR     X0, g_pRunningTaskConst
     LDR     X1, [X0]
 
     MOV     X0, SP   /* Move SP into X0 for saving. */
@@ -68,7 +67,7 @@
     MSR     SPSEL, #1
 
     /* Set the SP to point to the stack of the task being restored. */
-    LDR     X0, pxCurrentTCBConst
+    LDR     X0, g_pRunningTaskConst
     LDR     X1, [X0]
     LDR     X0, [X1]
     MOV     SP, X0
@@ -104,12 +103,6 @@
     .endm
 
 
-.align 8
-.type Yield, %function
-Yield:
-    SAVE_CONTEXT
-    BL SwitchContext
-    RESTORE_CONTEXT
 
 /******************************************************************************
  * SWIInterruptHandler handler is used to perform a context switch.
@@ -125,7 +118,7 @@ SWIInterruptHandler:
     CMP     X1, #0x15   /* 0x15 = SVC instruction. */
 
     B.NE    Abort
-    BL      SwitchContext
+    BL      RescheduleNow
 
     RESTORE_CONTEXT
 
@@ -134,8 +127,8 @@ Abort:
     B       .
 
 .align 8
-.type StartScheduler, %function
-StartScheduler:
+.type StartFirstTask, %function
+StartFirstTask:
 
     DSB     SY
     ISB     SY
@@ -213,7 +206,7 @@ IRQInterruptHandler:
 
     /* Save the context of the current task and select a new task to run. */
     SAVE_CONTEXT
-    BL SwitchContext
+    BL RescheduleNow
     RESTORE_CONTEXT
 
 Exit_IRQ_No_Context_Switch:
@@ -242,7 +235,7 @@ Exit_IRQ_No_Context_Switch:
 
 
 .align 8
-pxCurrentTCBConst: .dword pxCurrentTCB
+g_pRunningTaskConst: .dword g_pRunningTask
 ullPortInterruptNestingConst: .dword ullPortInterruptNesting
 ullPortYieldRequiredConst: .dword ullPortYieldRequired
 

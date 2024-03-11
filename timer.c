@@ -5,6 +5,7 @@
 #include "uart.h"
 #include "timer.h"
 #include "task.h"
+#include "sched.h"
 
 #define configTICK_RATE_HZ 1000
 #define TICKS_PER_MS (configTICK_RATE_HZ/1000)
@@ -29,9 +30,9 @@ void timer_handler(void)
     g_elapsedTimeMS++;
 
 
-    if(g_elapsedTimeMS % 1000 == 0)
+    if(g_elapsedTimeMS % 100 == 0)
     {
-        resched();
+        RescheduleRequest();
     }
 
     uint64_t ticksPerMS = g_ticksPerSec / configTICK_RATE_HZ;
@@ -57,12 +58,18 @@ void TimerStart(void)
 
 void sleep(uint32_t s)
 {
-    msleep(s*1000);
+    uint64_t expireMS = GetTimeMS() + s * 1000;
+
+    while(GetTimeMS() < expireMS)
+    {
+        wfi();
+    }
 }
 
 void msleep(uint32_t ms)
 {
     uint64_t expireMS = GetTimeMS() + ms;
+
     while(GetTimeMS() < expireMS)
     {
         wfi();

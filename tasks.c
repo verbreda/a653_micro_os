@@ -4,11 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <sched.h>
 
-volatile TaskHandle_t pxCurrentTCB = 0;
 
 static uint32_t g_taskCount = 0;
-struct tskTaskControlBlock g_tasks[16];
+struct TCB_s g_tasks[16];
 
 volatile int g_currentTaskIdx = 0;
 
@@ -17,8 +17,6 @@ volatile int g_currentTaskIdx = 0;
 #define portSP_ELx                       ( ( StackType_t ) 0x01 )
 #define portINITIAL_PSTATE           ( portEL1 | portSP_ELx )
 
-/* Set to 1 to pend a context switch from an ISR. */
-volatile uint64_t ullPortYieldRequired = 0;
 
 /* Counts the interrupt nesting depth.  A context switch is only performed if
  * if the nesting depth is 0. */
@@ -60,10 +58,11 @@ StackType_t * InitializeStack( StackType_t * pxTopOfStack,
 }
 
 
-TaskHandle_t CreateTask(const char * name, TaskFunction_t pxTaskCode, 
+TaskHandle_t TaskCreate(const char * name, uint32_t prio, TaskFunction_t pxTaskCode, 
     StackType_t * const puxStackBuffer, const configSTACK_DEPTH_TYPE uxStackDepth)
 {
     TaskHandle_t pNewTask = &g_tasks[g_taskCount];
+    pNewTask->priority = prio;
 
     for(size_t i = 0; i< uxStackDepth; i++)
     {
@@ -87,27 +86,14 @@ TaskHandle_t CreateTask(const char * name, TaskFunction_t pxTaskCode,
 
     g_taskCount++;
 
-    if(pxCurrentTCB == 0)
-    {
-        pxCurrentTCB = pNewTask;
-    }
-
     pNewTask->pxTopOfStack = InitializeStack( pxTopOfStack, pxTaskCode);
+
+    SchedulerAddTask(pNewTask);
 
     return pNewTask;
 
 }
 
-void resched(void)
-{
-    ullPortYieldRequired = 1;
-}
-
-void SwitchContext( void )
-{
-    g_currentTaskIdx = ((g_currentTaskIdx+1) % g_taskCount);
-    pxCurrentTCB = &g_tasks[g_currentTaskIdx];
-}
 
 
 /*-----------------------------------------------------------*/

@@ -52,30 +52,31 @@ typedef portSTACK_TYPE StackType_t;
 #endif /* if portBYTE_ALIGNMENT == 32 */
 
 
-typedef struct tskTaskControlBlock
+typedef struct TCB_s
 {
     volatile StackType_t * pxTopOfStack; /**< Points to the location of the last item placed on the tasks stack.  THIS MUST BE THE FIRST MEMBER OF THE TCB STRUCT. */
     StackType_t * pxStack;                      /**< Points to the start of the stack. */
 
     char pcTaskName[ configMAX_TASK_NAME_LEN ]; 
-} * TaskHandle_t;
+
+    struct TCB_s *pPrev;
+    struct TCB_s *pNext;
+    uint32_t priority;
+} TCB_t, * TaskHandle_t;
 
 
 
-TaskHandle_t CreateTask(const char * name, TaskFunction_t pxTaskCode, 
+TaskHandle_t TaskCreate(const char * name, uint32_t prio, TaskFunction_t pxTaskCode, 
     StackType_t * const puxStackBuffer, const configSTACK_DEPTH_TYPE uxStackDepth);
 
-void Yield( void );
 
 void EnterCritical( void ) ;
 
 void ExitCritical( void ) ;
 
-void StartScheduler( void );
 
-void SwitchContext( void );
+void RescheduleNow( void );
 
-void resched(void);
 
 #ifdef __cplusplus
     }
