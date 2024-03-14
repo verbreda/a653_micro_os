@@ -24,7 +24,7 @@ void TickSetCallback(TickHandler_t callback)
 void timer_handler(void)
 {
     DISABLE_INTERRUPTS();
-	disable_cntv();
+    disable_cntv();
     g_ticksPerSec = raw_read_cntfrq_el0();
     gicd_clear_pending(TIMER_IRQ);
     g_elapsedTimeMS++;
@@ -37,7 +37,7 @@ void timer_handler(void)
 
     uint64_t ticksPerMS = g_ticksPerSec / configTICK_RATE_HZ;
     uint64_t cnt = raw_read_cntvct_el0();
-	raw_write_cntv_cval_el0(cnt + ticksPerMS);
+    raw_write_cntv_cval_el0(cnt + ticksPerMS);
 
     enable_cntv();
     ENABLE_INTERRUPTS();
@@ -48,22 +48,18 @@ void TimerStart(void)
 {
     gic_v3_initialize();
     disable_cntv();
-	g_ticksPerSec = raw_read_cntfrq_el0();
-	uint64_t ticksPerMS = g_ticksPerSec / configTICK_RATE_HZ;
-	raw_write_cntv_cval_el0(raw_read_cntvct_el0() + ticksPerMS);
-	enable_cntv();
-	ENABLE_INTERRUPTS();
+    g_ticksPerSec = raw_read_cntfrq_el0();
+    uint64_t ticksPerMS = g_ticksPerSec / configTICK_RATE_HZ;
+    raw_write_cntv_cval_el0(raw_read_cntvct_el0() + ticksPerMS);
+    enable_cntv();
+    ENABLE_INTERRUPTS();
 }
 
 
 void sleep(uint32_t s)
 {
     uint64_t expireMS = GetTimeMS() + s * 1000;
-
-    while(GetTimeMS() < expireMS)
-    {
-        wfi();
-    }
+    SchedSleepUntil(expireMS);
 }
 
 void msleep(uint32_t ms)

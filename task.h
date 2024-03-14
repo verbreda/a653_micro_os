@@ -8,6 +8,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 #define DISABLE_INTERRUPTS()                       \
     __asm volatile ( "MSR DAIFSET, #2" ::: "memory" ); \
@@ -62,6 +63,8 @@ typedef struct TCB_s
     struct TCB_s *pPrev;
     struct TCB_s *pNext;
     uint32_t priority;
+    uint64_t wakeTimeMS;
+    bool blocked;
 } TCB_t, * TaskHandle_t;
 
 

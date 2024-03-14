@@ -21,8 +21,8 @@ void task1(void)
        EnterCritical();
        printf("Task 1: Seconds %u\r\n", (uint32_t)a);
        ExitCritical();
-       msleep(500);
-       SchedShow();
+       sleep(1);
+       //SchedShow();
     }
 
 }
@@ -40,7 +40,7 @@ void task2(void)
 
        sleep(2);
        
-       SchedShow();
+       //SchedShow();
     }
 }
 
@@ -55,16 +55,19 @@ void task3(void)
        ExitCritical();
 
        sleep(3);
-       SchedShow();
+       //SchedShow();
     }
 }
 
 int main(void) 
 {
-    TaskCreate("task 1", 1, task1, task1Stack, STACK_DEPTH);
-    TaskCreate("task 2", 1, task2, task2Stack, STACK_DEPTH);
-    TaskCreate("task 3", 1, task3, task3Stack, STACK_DEPTH);
+    SchedulerInit();
 
+    TaskCreate("Task1", 1, task1, task1Stack, STACK_DEPTH);
+    TaskCreate("Task2", 2, task2, task2Stack, STACK_DEPTH);
+    TaskCreate("Task3", 3, task3, task3Stack, STACK_DEPTH);
+
+    SchedShow();
     TimerStart();
     SchedulerStart();
 

@@ -63,6 +63,7 @@ TaskHandle_t TaskCreate(const char * name, uint32_t prio, TaskFunction_t pxTaskC
 {
     TaskHandle_t pNewTask = &g_tasks[g_taskCount];
     pNewTask->priority = prio;
+    pNewTask->wakeTimeMS = 0;
 
     for(size_t i = 0; i< uxStackDepth; i++)
     {
