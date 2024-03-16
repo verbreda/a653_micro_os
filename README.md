@@ -11,3 +11,8 @@ Bob -> Alice: Hi!
 		
 @enduml
 ```
+
+```plantuml
+Bob -> Alice : hello
+Alice -> Bob : hi
+```
