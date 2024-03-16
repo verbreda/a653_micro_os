@@ -2,8 +2,8 @@
 
 Regular **Markdown** here.
 
-<div hidden>
-```
+
+```plantuml
 @startuml firstDiagram
 
 Alice -> Bob: Hello
@@ -11,8 +11,3 @@ Bob -> Alice: Hi!
 		
 @enduml
 ```
-</div>
-
-![](firstDiagram.svg)
-
-Some more markdown.
