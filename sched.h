@@ -19,6 +19,10 @@ void RescheduleRequest(void);
 
 void RescheduleNow(void);
 
+void SchedYield(void);
+
+int SchedCheckBlockedTasks(void);
+
 void SchedShow(void);
 
 void SchedulerAddTask(struct TCB_s *pTask);

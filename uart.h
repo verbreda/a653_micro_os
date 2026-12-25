@@ -9,7 +9,7 @@ extern "C" {
 #include <stdint.h>
 
 
-int _write(int file, char *ptr, int len);
+int _write(int file, const char *ptr, int len);
 void _putchar(char c);
 
 void uart_putc(const char c);

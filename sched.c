@@ -1,10 +1,9 @@
 #include "sched.h"
 #include <stddef.h>
+#include <stdbool.h>
 #include "task.h"
 #include "printf.h"
-#include "uart.h"
 #include "timer.h"
-#include "aarch64.h"
 
 /* Set to 1 to pend a context switch from an ISR. */
 volatile uint64_t ullPortYieldRequired = 0;
@@ -14,15 +13,15 @@ typedef struct TCBQueue_s
     struct TCB_s *pHead;
 } TCBQueue_t;
 
-struct TCB_s * g_pRunningTask;
- TCBQueue_t g_readyQueue;
- TCBQueue_t g_blockedQueue;
+struct TCB_s * g_pRunningTask = NULL;
+TCBQueue_t g_readyQueue;
+TCBQueue_t g_blockedQueue;
 
+static bool g_schedulerStarted = false;
 
-
-static inline void SchedRemoveFromQueue(TCBQueue_t *pQueue, struct TCB_s * pTask);
-static inline void SchedAddToQueue(TCBQueue_t *pQueue, struct TCB_s * pTask);
-static inline struct TCB_s * SchedPopHead(TCBQueue_t *pQueue);
+static void SchedRemoveFromQueue(TCBQueue_t *pQueue, struct TCB_s * pTask);
+static void SchedAddToQueue(TCBQueue_t *pQueue, struct TCB_s * pTask);
+static struct TCB_s * SchedPopHead(TCBQueue_t *pQueue);
 
 
 #define IDLE_STACK_DEPTH 0x200u
@@ -32,6 +31,7 @@ static void SchedIdleTask(void)
 {
     while(1)
     {
+        __asm__ volatile ("wfi" ::: "memory");
     }
 }
 
@@ -40,78 +40,78 @@ void SchedulerInit(void)
     g_pRunningTask = NULL;
     g_readyQueue.pHead = NULL;
     g_blockedQueue.pHead = NULL;
-
+    g_schedulerStarted = false;
+    ullPortYieldRequired = 0;
 
     TaskCreate("IdleTask", 0, SchedIdleTask, idleTaskStack, IDLE_STACK_DEPTH);
 }
 
-void SchedAddToQueue(TCBQueue_t *pQueue, struct TCB_s * pTask)
+static void SchedAddToQueue(TCBQueue_t *pQueue, struct TCB_s * pTask)
 {
+    if(pQueue == NULL || pTask == NULL)
+    {
+        return;
+    }
+
     pTask->pNext = NULL;
-    
+
     if(pQueue->pHead == NULL)
     {
         pQueue->pHead = pTask;
+        return;
     }
-    else
-    {
-        struct TCB_s *pPrevTask = NULL;
-        for(struct TCB_s *pT = pQueue->pHead; pT != NULL; pT = pT->pNext)
-        {
-            //Insert before
-            if(pTask->priority > pT->priority)
-            {
-                pTask->pNext = pT;
 
-                //Insert task before this one
-                if(pPrevTask == NULL)
-                {
-                    pQueue->pHead = pTask;
-                }
-                else
-                {
-                    pPrevTask->pNext = pTask;
-                }
-                break;
-            }
-            //Else if end of list
-            else if(pT->pNext == NULL)
+    struct TCB_s *pPrevTask = NULL;
+    for(struct TCB_s *pT = pQueue->pHead; pT != NULL; pT = pT->pNext)
+    {
+        /* Higher numeric priority runs first; equal priorities are FIFO. */
+        if(pTask->priority > pT->priority)
+        {
+            pTask->pNext = pT;
+            if(pPrevTask == NULL)
             {
-                pT->pNext = pTask;
-                break;
+                pQueue->pHead = pTask;
             }
-            pPrevTask = pT;
+            else
+            {
+                pPrevTask->pNext = pTask;
+            }
+            return;
         }
+        pPrevTask = pT;
     }
+
+    pPrevTask->pNext = pTask;
 }
 
-void SchedRemoveFromQueue(TCBQueue_t *pQueue, struct TCB_s * pTask)
+static void SchedRemoveFromQueue(TCBQueue_t *pQueue, struct TCB_s * pTask)
 {
-    if(pQueue->pHead != NULL)
+    if(pQueue == NULL || pTask == NULL)
     {
-        struct TCB_s *pPrevTask = NULL;
-        for(struct TCB_s *pT = pQueue->pHead; pT != NULL; pT = pT->pNext)
-        {
-            if(pT == pTask)
-            {
-                if(pPrevTask == NULL)
-                {
-                    pQueue->pHead = pT->pNext;
-                }
-                else
-                {
-                    pPrevTask->pNext = pT->pNext;
-                }
-                pTask->pNext = NULL;
-                break;
-            }
+        return;
+    }
 
-            pPrevTask = pT;
+    struct TCB_s *pPrevTask = NULL;
+    for(struct TCB_s *pT = pQueue->pHead; pT != NULL; pT = pT->pNext)
+    {
+        if(pT == pTask)
+        {
+            if(pPrevTask == NULL)
+            {
+                pQueue->pHead = pT->pNext;
+            }
+            else
+            {
+                pPrevTask->pNext = pT->pNext;
+            }
+            pTask->pNext = NULL;
+            return;
         }
+        pPrevTask = pT;
     }
 }
 
-struct TCB_s * SchedPopHead(TCBQueue_t *pQueue)
+static struct TCB_s * SchedPopHead(TCBQueue_t *pQueue)
 {
     struct TCB_s * pRetVal = pQueue->pHead;
     if(pRetVal != NULL)
@@ -124,22 +124,37 @@ struct TCB_s * SchedPopHead(TCBQueue_t *pQueue)
 
 void SchedulerAddTask(struct TCB_s *pTask)
 {
-    pTask->pNext = NULL;
-
-    if(g_pRunningTask == NULL)
+    if(pTask == NULL)
     {
-        g_pRunningTask = pTask;
+        return;
     }
-    else
+
+    pTask->pNext = NULL;
+    pTask->blocked = false;
+    SchedAddToQueue(&g_readyQueue, pTask);
+
+    /* If the scheduler is already running, a new higher-priority task
+     * should preempt the current one at the next opportunity. */
+    if(g_schedulerStarted && g_pRunningTask != NULL &&
+       pTask->priority > g_pRunningTask->priority)
     {
-        SchedAddToQueue(&g_readyQueue, pTask);
+        RescheduleRequest();
     }
 }
 
 
-
 void SchedulerStart(void)
 {
+    g_pRunningTask = SchedPopHead(&g_readyQueue);
+    if(g_pRunningTask == NULL)
+    {
+        while(1)
+        {
+            __asm__ volatile ("wfi" ::: "memory");
+        }
+    }
+
+    g_schedulerStarted = true;
     StartFirstTask();
 }
 
@@ -148,53 +163,74 @@ void RescheduleRequest(void)
     ullPortYieldRequired = 1;
 }
 
-void SchedCheckBlockedTasks(void)
+void SchedYield(void)
 {
-    //Check if blocked tasks need to be moved to ready list
+    __asm__ volatile ("svc #0" ::: "memory");
+}
+
+/* Move any blocked tasks whose wake-up time has elapsed to the ready queue.
+ * Returns the number of tasks moved. */
+int SchedCheckBlockedTasks(void)
+{
+    int moved = 0;
+    uint64_t now = GetTimeMS();
     struct TCB_s *pT = g_blockedQueue.pHead;
 
     while(pT != NULL)
     {
-        if(GetTimeMS() > pT->wakeTimeMS)
-        {
-            struct TCB_s *pMoveTask = pT;
-            pT = pT->pNext;
+        struct TCB_s *pNext = pT->pNext;
 
-            SchedRemoveFromQueue(&g_blockedQueue, pMoveTask);
-            SchedAddToQueue(&g_readyQueue, pMoveTask);
-        }
-        else
+        if(now >= pT->wakeTimeMS)
         {
-            pT = pT->pNext;
+            SchedRemoveFromQueue(&g_blockedQueue, pT);
+            pT->blocked = false;
+            pT->wakeTimeMS = 0;
+            SchedAddToQueue(&g_readyQueue, pT);
+            moved++;
         }
+
+        pT = pNext;
     }
+
+    return moved;
 }
 
 void RescheduleNow(void)
 {
-    SchedCheckBlockedTasks();
-    
-    struct TCB_s * pNextRunningTask = SchedPopHead(&g_readyQueue);
+    uint64_t now = GetTimeMS();
 
-    if(pNextRunningTask == NULL)
-    {
-        return;
-    }
+    SchedCheckBlockedTasks();
 
     struct TCB_s *pPreviousRunningTask = g_pRunningTask;
 
-    if(pPreviousRunningTask->wakeTimeMS > GetTimeMS())
+    if(pPreviousRunningTask == NULL)
+    {
+        g_pRunningTask = SchedPopHead(&g_readyQueue);
+        return;
+    }
+
+    if(pPreviousRunningTask->blocked && pPreviousRunningTask->wakeTimeMS > now)
     {
         SchedAddToQueue(&g_blockedQueue, pPreviousRunningTask);
     }
     else
     {
+        pPreviousRunningTask->blocked = false;
         SchedAddToQueue(&g_readyQueue, pPreviousRunningTask);
     }
 
-    uart_puts("Scheduling ");
-    uart_puts(pNextRunningTask->pcTaskName);
-    uart_puts(" \r\n");
+    struct TCB_s *pNextRunningTask = SchedPopHead(&g_readyQueue);
+    if(pNextRunningTask == NULL)
+    {
+        /* Should not happen because the idle task is always runnable, but
+         * recover rather than leaving g_pRunningTask dangling. */
+        if(pPreviousRunningTask->blocked)
+        {
+            SchedRemoveFromQueue(&g_blockedQueue, pPreviousRunningTask);
+            pPreviousRunningTask->blocked = false;
+        }
+        return;
+    }
 
     g_pRunningTask = pNextRunningTask;
 }
@@ -202,7 +238,14 @@ void RescheduleNow(void)
 void SchedShow(void)
 {
     printf("------------------------------------------------------------\r\n");
-    printf("Running task: \"%s\"\r\n", g_pRunningTask->pcTaskName);
+    if(g_pRunningTask != NULL)
+    {
+        printf("Running task: \"%s\"\r\n", g_pRunningTask->pcTaskName);
+    }
+    else
+    {
+        printf("Running task: (scheduler not started)\r\n");
+    }
     printf("Ready tasks: ");
     for(struct TCB_s *pT = g_readyQueue.pHead; pT != NULL; pT = pT->pNext)
     {
@@ -220,10 +263,17 @@ void SchedShow(void)
 
 void SchedSleepUntil(uint64_t wakeTimeMS)
 {
-    g_pRunningTask->wakeTimeMS = wakeTimeMS;
-    ullPortYieldRequired = 1;
-    while(GetTimeMS() < wakeTimeMS)
+    if(g_pRunningTask == NULL)
     {
-        wfi();
+        return;
     }
+
+    if(wakeTimeMS <= GetTimeMS())
+    {
+        return;
+    }
+
+    g_pRunningTask->wakeTimeMS = wakeTimeMS;
+    g_pRunningTask->blocked = true;
+    SchedYield();
 }

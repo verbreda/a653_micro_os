@@ -37,23 +37,27 @@ Core0Continue:
     blo InEl1
 
 InEl3:
-    //Switch to EL1 (untested)
-    adr     x0, InEl1
-    msr     ELR_EL3, x0
-    mov     x0, #0b0101
-    msr     SPSR_EL3, x0
-    mov     x0, sp
-    msr     SP_EL1, x0
+    /* Enter non-secure EL2h, then drop to EL1 in InEl2. */
+    mov     x0, #(1 << 0)            // SCR_EL3.NS = 1
+    orr     x0, x0, #(1 << 10)       // SCR_EL3.RW = 1 (EL2 is AArch64)
+    msr     scr_el3, x0
+    adr     x0, InEl2
+    msr     elr_el3, x0
+    mov     x0, #0x3C9               // EL2h, interrupts masked
+    msr     spsr_el3, x0
     eret
 
 InEl2:
-    //Switch to EL1 (untested)
-    adr x0, InEl1
-    msr ELR_EL2, x0
-    mov x0, #0b0101
-    msr SPSR_EL2, x0
-    mov x0, sp
-    msr SP_EL1, x0
+    mov     x0, #(1 << 31)           // HCR_EL2.RW = 1 (EL1 is AArch64)
+    msr     hcr_el2, x0
+    msr     cptr_el2, xzr            // Allow EL1 FPU/SIMD instructions
+    mov     x0, #3                   // CNTHCTL_EL2: EL1PCTEN=1, EL1PCEN=1
+    msr     cnthctl_el2, x0
+    msr     cntvoff_el2, xzr         // Virtual counter offset = 0
+    adr     x0, InEl1
+    msr     elr_el2, x0
+    mov     x0, #0x3C5               // EL1h, interrupts masked
+    msr     spsr_el2, x0
     eret
 
 InEl1:
@@ -77,9 +81,11 @@ InitEL1:
 
     isb
 
-    /*Define stack pointer for current exception level*/
-    ldr	 x2,=EL1_stack
-    mov	 sp,x2
+    /* Define handler stack (SP_EL1) and initial task stack (SP_EL0). */
+    ldr  x2, =EL1_stack
+    mov  sp, x2
+    ldr  x2, =EL0_stack
+    msr  sp_el0, x2
 
     /* Disable MMU first */
     mov	x1,#0x0

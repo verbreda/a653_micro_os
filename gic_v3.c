@@ -42,10 +42,16 @@ static void init_gicc(void)
 	*REG_GIC_GICC_BPR = GICC_BPR_NO_GROUP;
 
 	/* Clear all of the active interrupts */
-	for(pending_irq = ( *REG_GIC_GICC_IAR & GICC_IAR_INTR_IDMASK ); 
-	    ( pending_irq != GICC_IAR_SPURIOUS_INTR );
-	    pending_irq = ( *REG_GIC_GICC_IAR & GICC_IAR_INTR_IDMASK ) )
-		*REG_GIC_GICC_EOIR = *REG_GIC_GICC_IAR;
+	for(;;)
+	{
+		uint32_t iar = *REG_GIC_GICC_IAR;
+		pending_irq = iar & GICC_IAR_INTR_IDMASK;
+		if(pending_irq == GICC_IAR_SPURIOUS_INTR)
+		{
+			break;
+		}
+		*REG_GIC_GICC_EOIR = pending_irq;
+	}
 
 	/* Enable CPU interface */
 	*REG_GIC_GICC_CTLR = GICC_CTLR_ENABLE;
@@ -119,18 +125,6 @@ void gicd_clear_pending(irq_no irq) {
 }
 
 
-/** Probe pending interrupt
-    @param[in] irq IRQ number
- */
-static int gicd_probe_pending(irq_no irq) {
-	int is_pending;
-
-	is_pending = ( *REG_GIC_GICD_ISPENDR( (irq / GIC_GICD_ISPENDR_PER_REG) ) &
-	    ( 1U << ( irq % GIC_GICD_ISPENDR_PER_REG ) ) );
-
-	return ( is_pending != 0 );
-}
-
 /** Set an interrupt target processor
     @param[in] irq IRQ number
     @param[in] p   Target processor mask
@@ -189,7 +183,7 @@ static void gicd_config(irq_no irq, unsigned int config)
     @param[in] irq     IRQ number
  */
 void gic_v3_eoi(irq_no irq) {
-	gicd_clear_pending(irq);
+	*REG_GIC_GICC_EOIR = (uint32_t)irq;
 }
 
 /* Initialize GIC IRQ controller */
@@ -203,31 +197,26 @@ void gic_v3_initialize(void)
     //uart_puts("gic_v3_initialize()\n");
 	init_gicd();
 	init_gicc();
-	gicd_config(TIMER_IRQ, GIC_GICD_ICFGR_EDGE);
-	gicd_set_priority(TIMER_IRQ, 0 << GIC_PRI_SHIFT );  /* Set priority */
+	gicd_config(TIMER_IRQ, GIC_GICD_ICFGR_LEVEL);
+	gicd_set_priority(TIMER_IRQ, 0xF0U);  /* Low priority, above priority mask */
 	gicd_set_target(TIMER_IRQ, 0x1);  /* processor 0 */
 	gicd_clear_pending(TIMER_IRQ);
 	gicd_enable_int(TIMER_IRQ);
 }
 
 
-/** Find pending IRQ
-    @param[in,out] irqp An IRQ number to be processed
+/** Acknowledge the next pending IRQ from the CPU interface.
+    @param[out] irqp Acknowledged IRQ number
  */
 int gic_v3_find_pending_irq(irq_no *irqp) {
-	int   rc;
-	irq_no i;
-	for( i = 0; i < GIC_INT_MAX; ++i) 
-    {
-		if ( gicd_probe_pending(i) ) {
+	uint32_t iar = *REG_GIC_GICC_IAR;
+	irq_no id = (irq_no)(iar & GICC_IAR_INTR_IDMASK);
 
-			rc = IRQ_FOUND;
-			*irqp = i;
-			goto found;
-		}
+	if(id == (irq_no)GICC_IAR_SPURIOUS_INTR)
+	{
+		return IRQ_NOT_FOUND;
 	}
 
-	rc = IRQ_NOT_FOUND ;
-found:
-	return rc;
+	*irqp = id;
+	return IRQ_FOUND;
 }

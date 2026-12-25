@@ -13,8 +13,8 @@
 _STACK_SIZE = DEFINED(_STACK_SIZE) ? _STACK_SIZE : 4096;
 _HEAP_SIZE = DEFINED(_HEAP_SIZE) ? _HEAP_SIZE : 4096;
 
-_EL0_STACK_SIZE = DEFINED(_EL0_STACK_SIZE) ? _EL0_STACK_SIZE : 4096;
-_EL1_STACK_SIZE = DEFINED(_EL1_STACK_SIZE) ? _EL1_STACK_SIZE : 4096;
+_EL0_STACK_SIZE = DEFINED(_EL0_STACK_SIZE) ? _EL0_STACK_SIZE : 16384;
+_EL1_STACK_SIZE = DEFINED(_EL1_STACK_SIZE) ? _EL1_STACK_SIZE : 16384;
 _EL2_STACK_SIZE = DEFINED(_EL2_STACK_SIZE) ? _EL2_STACK_SIZE : 4096;
 
 /* Define Memories in the system */
@@ -30,15 +30,15 @@ MEMORY
 
 /* Specify the default entry point to the program */
 
-ENTRY(_vector_table)
+ENTRY(_boot)
 
 /* Define the sections, and where they are mapped in memory */
 
 SECTIONS
 {
 .text : {
+   KEEP (*(.boot))
    KEEP (*(.vectors))
-   *(.boot)
    *(.text)
    *(.text.*)
    *(.gnu.linkonce.t.*)
@@ -299,6 +299,18 @@ _SDA2_BASE_ = __sdata2_start + ((__sbss2_end - __sdata2_start) / 2 );
    . = ALIGN(64);
    __el0_stack = .;
 } > ram
+
+/DISCARD/ : {
+   *(.interp)
+   *(.dynamic)
+   *(.dynsym)
+   *(.dynstr)
+   *(.gnu.hash)
+   *(.gnu.version*)
+   *(.rela*)
+   *(.note*)
+   *(.comment)
+}
 
 _end = .;
 }

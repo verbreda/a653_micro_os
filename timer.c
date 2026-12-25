@@ -2,19 +2,16 @@
 #include "aarch64.h"
 #include "board.h"
 #include "gic_v3.h"
-#include "uart.h"
 #include "timer.h"
 #include "task.h"
 #include "sched.h"
 
-#define configTICK_RATE_HZ 1000
-#define TICKS_PER_MS (configTICK_RATE_HZ/1000)
-
-static uint32_t g_ticksPerSec=0;
+static uint32_t g_ticksPerSec = 0;
+static uint64_t g_timerPeriod = 0;
 
 static TickHandler_t g_tickHandler = 0;
 
-static uint64_t g_elapsedTimeMS = 0;
+static volatile uint64_t g_tickCount = 0;
 
 void TickSetCallback(TickHandler_t callback)
 {
@@ -23,24 +20,22 @@ void TickSetCallback(TickHandler_t callback)
 
 void timer_handler(void)
 {
-    DISABLE_INTERRUPTS();
-    disable_cntv();
-    g_ticksPerSec = raw_read_cntfrq_el0();
-    gicd_clear_pending(TIMER_IRQ);
-    g_elapsedTimeMS++;
+    g_tickCount++;
 
+    if(g_tickHandler != 0)
+    {
+        g_tickHandler();
+    }
 
-    if(g_elapsedTimeMS % 100 == 0)
+    /* Request a reschedule for time slicing or if a sleeping task is due. */
+    if(((g_tickCount % 100ULL) == 0ULL) || (SchedCheckBlockedTasks() > 0))
     {
         RescheduleRequest();
     }
 
-    uint64_t ticksPerMS = g_ticksPerSec / configTICK_RATE_HZ;
-    uint64_t cnt = raw_read_cntvct_el0();
-    raw_write_cntv_cval_el0(cnt + ticksPerMS);
-
-    enable_cntv();
-    ENABLE_INTERRUPTS();
+    /* Advance the compare value from the previous deadline to avoid drift. */
+    uint64_t nextCompare = raw_read_cntv_cval_el0() + g_timerPeriod;
+    raw_write_cntv_cval_el0(nextCompare);
 }
 
 
@@ -49,35 +44,37 @@ void TimerStart(void)
     gic_v3_initialize();
     disable_cntv();
     g_ticksPerSec = raw_read_cntfrq_el0();
-    uint64_t ticksPerMS = g_ticksPerSec / configTICK_RATE_HZ;
-    raw_write_cntv_cval_el0(raw_read_cntvct_el0() + ticksPerMS);
+    g_timerPeriod = (uint64_t)g_ticksPerSec / (uint64_t)configTICK_RATE_HZ;
+    if(g_timerPeriod == 0)
+    {
+        g_timerPeriod = 1;
+    }
+    raw_write_cntv_cval_el0(raw_read_cntvct_el0() + g_timerPeriod);
     enable_cntv();
-    ENABLE_INTERRUPTS();
+
+    /* Keep interrupts masked until the first task starts (ERET restores
+     * the task's unmasked PSTATE). */
 }
 
 
 void sleep(uint32_t s)
 {
-    uint64_t expireMS = GetTimeMS() + s * 1000;
+    uint64_t expireMS = GetTimeMS() + ((uint64_t)s * 1000ULL);
     SchedSleepUntil(expireMS);
 }
 
 void msleep(uint32_t ms)
 {
-    uint64_t expireMS = GetTimeMS() + ms;
-
-    while(GetTimeMS() < expireMS)
-    {
-        wfi();
-    }
+    uint64_t expireMS = GetTimeMS() + (uint64_t)ms;
+    SchedSleepUntil(expireMS);
 }
 
 uint64_t GetTicks(void)
 {
-    return g_elapsedTimeMS;
+    return g_tickCount;
 }
 
 uint64_t GetTimeMS(void)
 {
-    return GetTicks() * TICKS_PER_MS;
+    return (g_tickCount * 1000ULL) / (uint64_t)configTICK_RATE_HZ;
 }

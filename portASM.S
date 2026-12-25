@@ -1,12 +1,11 @@
 .text
 
 /* Variables and functions. */
-
 .extern g_pRunningTask
 .extern RescheduleNow
 .extern IRQInterrupt
 .extern ullPortInterruptNesting
-//.extern ullCriticalNesting
+.extern ullCriticalNesting
 .extern ullPortYieldRequired
 
 .global IRQInterruptHandler
@@ -15,8 +14,8 @@
 
 
 .macro SAVE_CONTEXT
-    /* Switch to use the EL0 stack pointer. */
-    MSR     SPSEL, #1
+    /* Tasks execute in EL1t, so the task stack is SP_EL0. */
+    MSR     SPSEL, #0
 
     STP     X0, X1, [SP, #-0x10]!
     STP     X2, X3, [SP, #-0x10]!
@@ -39,43 +38,83 @@
     MRS     X1, SPSR_EL1
     STP     X0, X1, [SP, #-0x10]!
 
-    // /* Save the critical section nesting depth. */
-    // LDR     X0, ullCriticalNestingConst
-    // LDR     X3, [X0]
+    /* Save the per-task critical section nesting count. */
+    LDR     X0, ullCriticalNestingConst
+    LDR     X1, [X0]
+    STP     XZR, X1, [SP, #-0x10]!
 
-    /* Store the critical nesting count */
-    //STP     XZR, XZR, [SP, #-0x10]!
+    /* Save FP/SIMD control and register state. */
+    MRS     X0, FPCR
+    MRS     X1, FPSR
+    STP     X0, X1, [SP, #-0x10]!
+
+    STP     Q0, Q1, [SP, #-0x20]!
+    STP     Q2, Q3, [SP, #-0x20]!
+    STP     Q4, Q5, [SP, #-0x20]!
+    STP     Q6, Q7, [SP, #-0x20]!
+    STP     Q8, Q9, [SP, #-0x20]!
+    STP     Q10, Q11, [SP, #-0x20]!
+    STP     Q12, Q13, [SP, #-0x20]!
+    STP     Q14, Q15, [SP, #-0x20]!
+    STP     Q16, Q17, [SP, #-0x20]!
+    STP     Q18, Q19, [SP, #-0x20]!
+    STP     Q20, Q21, [SP, #-0x20]!
+    STP     Q22, Q23, [SP, #-0x20]!
+    STP     Q24, Q25, [SP, #-0x20]!
+    STP     Q26, Q27, [SP, #-0x20]!
+    STP     Q28, Q29, [SP, #-0x20]!
+    STP     Q30, Q31, [SP, #-0x20]!
 
     LDR     X0, g_pRunningTaskConst
     LDR     X1, [X0]
 
-    MOV     X0, SP   /* Move SP into X0 for saving. */
+    MOV     X0, SP
     STR     X0, [X1]
 
-    /* Switch to use the ELx stack pointer. */
+    /* Switch back to the handler stack (SP_EL1). */
     MSR     SPSEL, #1
+.endm
 
-    .endm
-
-; /**********************************************************************/
 
 .macro RESTORE_CONTEXT
     DSB     SY
     ISB     SY
 
-    /* Switch to use the EL1 stack pointer. */
-    MSR     SPSEL, #1
+    MSR     SPSEL, #0
 
-    /* Set the SP to point to the stack of the task being restored. */
     LDR     X0, g_pRunningTaskConst
     LDR     X1, [X0]
     LDR     X0, [X1]
     MOV     SP, X0
 
+    LDP     Q30, Q31, [SP], #0x20
+    LDP     Q28, Q29, [SP], #0x20
+    LDP     Q26, Q27, [SP], #0x20
+    LDP     Q24, Q25, [SP], #0x20
+    LDP     Q22, Q23, [SP], #0x20
+    LDP     Q20, Q21, [SP], #0x20
+    LDP     Q18, Q19, [SP], #0x20
+    LDP     Q16, Q17, [SP], #0x20
+    LDP     Q14, Q15, [SP], #0x20
+    LDP     Q12, Q13, [SP], #0x20
+    LDP     Q10, Q11, [SP], #0x20
+    LDP     Q8, Q9, [SP], #0x20
+    LDP     Q6, Q7, [SP], #0x20
+    LDP     Q4, Q5, [SP], #0x20
+    LDP     Q2, Q3, [SP], #0x20
+    LDP     Q0, Q1, [SP], #0x20
+
+    LDP     X0, X1, [SP], #0x10
+    MSR     FPCR, X0
+    MSR     FPSR, X1
+
+    /* Restore the per-task critical nesting count. */
+    LDP     X2, X3, [SP], #0x10
+    LDR     X0, ullCriticalNestingConst
+    STR     X3, [X0]
+
     LDP     X0, X1, [SP], #0x10  /* ELR and SPSR */
-    /* Restore the SPSR. */
     MSR     SPSR_EL1, X1
-    /* Restore the ELR. */
     MSR     ELR_EL1, X0
 
     LDP     X30, XZR, [SP], #0x10
@@ -95,45 +134,37 @@
     LDP     X2, X3, [SP], #0x10
     LDP     X0, X1, [SP], #0x10
 
-    /* Switch to use the ELx stack pointer.  _RB_ Might not be required. */
+    /* Switch back to the handler stack before exception return. */
     MSR     SPSEL, #1
-
     ERET
-
-    .endm
-
+.endm
 
 
 /******************************************************************************
- * SWIInterruptHandler handler is used to perform a context switch.
+ * SWIInterruptHandler is used to perform a context switch (SVC #0).
  *****************************************************************************/
 .align 8
 .type SWIInterruptHandler, %function
 SWIInterruptHandler:
-    /* Save the context of the current task and select a new task to run. */
     SAVE_CONTEXT
     MRS     X0, ESR_EL1
     LSR     X1, X0, #26
 
     CMP     X1, #0x15   /* 0x15 = SVC instruction. */
-
     B.NE    Abort
-    BL      RescheduleNow
 
+    BL      RescheduleNow
     RESTORE_CONTEXT
 
 Abort:
-    /* Full ESR is in X0, exception class code is in X1. */
     B       .
+
 
 .align 8
 .type StartFirstTask, %function
 StartFirstTask:
-
     DSB     SY
     ISB     SY
-
-    /* Start the first task. */
     RESTORE_CONTEXT
 
 
@@ -143,7 +174,7 @@ StartFirstTask:
 .align 8
 .type IRQInterruptHandler, %function
 IRQInterruptHandler:
-    /* Save volatile registers. */
+    /* Save volatile registers on the EL1 handler stack. */
     STP     X0, X1, [SP, #-0x10]!
     STP     X2, X3, [SP, #-0x10]!
     STP     X4, X5, [SP, #-0x10]!
@@ -156,22 +187,25 @@ IRQInterruptHandler:
     STP     X18, X19, [SP, #-0x10]!
     STP     X29, X30, [SP, #-0x10]!
 
-    /* Save the SPSR and ELR. */
-
     MRS     X2, ELR_EL1
     MRS     X3, SPSR_EL1
     STP     X2, X3, [SP, #-0x10]!
 
-    /* Disable interrupts. */
-    MSR     DAIFSET, #2
+    /* Increment the interrupt nesting count. */
+    LDR     X5, ullPortInterruptNestingConst
+    LDR     X1, [X5]
+    ADD     X6, X1, #1
+    STR     X6, [X5]
+    STP     X1, X5, [SP, #-0x10]!
 
-    /* Call the C handler. */
-    BL IRQInterrupt
+    /* Interrupts remain masked during the C handler. */
+    BL      IRQInterrupt
 
-    MSR DAIFCLR, #2
-
-    DSB     SY
-    ISB     SY
+    /* Restore the nesting count and check whether this was a nested IRQ. */
+    LDP     X1, X5, [SP], #0x10
+    STR     X1, [X5]
+    CMP     X1, #0
+    B.NE    Exit_IRQ_No_Context_Switch
 
     /* Is a context switch required? */
     LDR     X0, ullPortYieldRequiredConst
@@ -179,18 +213,13 @@ IRQInterruptHandler:
     CMP     X1, #0
     B.EQ    Exit_IRQ_No_Context_Switch
 
-    /* Reset ullPortYieldRequired to 0. */
     MOV     X2, #0
     STR     X2, [X0]
 
-    /* Restore volatile registers. */
-    LDP     X4, X5, [SP], #0x10  /* SPSR and ELR. */
-
+    /* Restore task register/ELR/SPSR state before saving the full context. */
+    LDP     X4, X5, [SP], #0x10
     MSR     SPSR_EL1, X5
     MSR     ELR_EL1, X4
-
-    DSB     SY
-    ISB     SY
 
     LDP     X29, X30, [SP], #0x10
     LDP     X18, X19, [SP], #0x10
@@ -204,20 +233,14 @@ IRQInterruptHandler:
     LDP     X2, X3, [SP], #0x10
     LDP     X0, X1, [SP], #0x10
 
-    /* Save the context of the current task and select a new task to run. */
     SAVE_CONTEXT
-    BL RescheduleNow
+    BL      RescheduleNow
     RESTORE_CONTEXT
 
 Exit_IRQ_No_Context_Switch:
-    /* Restore volatile registers. */
-    LDP     X4, X5, [SP], #0x10  /* SPSR and ELR. */
-
+    LDP     X4, X5, [SP], #0x10
     MSR     SPSR_EL1, X5
     MSR     ELR_EL1, X4
-
-    DSB     SY
-    ISB     SY
 
     LDP     X29, X30, [SP], #0x10
     LDP     X18, X19, [SP], #0x10
@@ -236,6 +259,7 @@ Exit_IRQ_No_Context_Switch:
 
 .align 8
 g_pRunningTaskConst: .dword g_pRunningTask
+ullCriticalNestingConst: .dword ullCriticalNesting
 ullPortInterruptNestingConst: .dword ullPortInterruptNesting
 ullPortYieldRequiredConst: .dword ullPortYieldRequired
 

@@ -24,6 +24,12 @@
 
 #define configMAX_TASK_NAME_LEN 32
 
+#ifndef configTICK_RATE_HZ
+#define configTICK_RATE_HZ 1000
+#endif
+
+typedef uint64_t TickType_t;
+
 typedef void (* TaskFunction_t)( void);
 
 #define portSTACK_TYPE uint64_t

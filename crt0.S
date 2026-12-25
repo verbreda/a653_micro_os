@@ -60,7 +60,10 @@ _startup:
 	/* Cleanup global constructors */
 	//TODO for C++ bl __libc_fini_array
 
-	bl	_exit
+	/* main() should not return on bare metal. */
+.Lhalt:
+	wfe
+	b	.Lhalt
 
 .Lexit:	/* should never get here */
 	b .Lexit

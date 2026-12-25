@@ -5,18 +5,17 @@ MACHINE=virt
 CPU=cortex-a53
 
 CROSS = aarch64-linux-gnu
-CC = ${CROSS}-g++
-LD = ${CROSS}-g++
+CC = ${CROSS}-gcc
+LD = ${CROSS}-gcc
 OBJDUMP = ${CROSS}-objdump
 
 DEFINES = -DPRINTF_INCLUDE_CONFIG_H -DDEBUG
 
-CFLAGS = ${DEFINES} \
-	-mcpu=cortex-a53+fp+simd \
-	-mabi=lp64 \
-	-mstrict-align \
-	-mfix-cortex-a53-835769 \
-	-mfix-cortex-a53-843419 \
+ARCH_FLAGS = -mcpu=${CPU}+fp+simd -mabi=lp64 -mstrict-align \
+	-mfix-cortex-a53-835769 -mfix-cortex-a53-843419
+
+CFLAGS = ${DEFINES} ${ARCH_FLAGS} \
+	-ffreestanding -nostdlib -nostartfiles \
 	-Wall \
 	-g \
 	-O0 \
@@ -25,23 +24,20 @@ CFLAGS = ${DEFINES} \
 	-fdata-sections \
 	-ffunction-sections
 
-LFLAGS = \
-	-L/usr/lib/gcc-cross/aarch64-linux-gnu/12 \
-	-Wl,--gc-sections \
-	-Wl,--build-id=none \
-	-lstdc++ \
-	-lgcc \
-	-lgcc_s \
-	-lm \
-	-lc \
+CPPFLAGS = ${CFLAGS} -fno-rtti -fno-exceptions
+
+LFLAGS = -nostdlib -static -nostartfiles -no-pie \
 	-mcpu=${CPU} \
+	-ffreestanding \
+	-g -O0 \
+	-Xlinker --gc-sections \
+	-Xlinker --build-id=none \
+	-Xlinker --no-warn-rwx-segments \
 	-T linker.ld
 
+LIBS = -lgcc
 
-CPPFLAGS = -g -O0 -gdwarf-2 -mcpu=${CPU} -Wall -Wextra -march=armv8-a -static -fno-rtti -fno-exceptions -ffunction-sections -fdata-sections ${DEFINES}
-
-LFLAGS = -nostartfiles -ffreestanding -mcpu=${CPU} -Wall -Wextra -g -O0 -ffunction-sections -fdata-sections -MMD -MP -Xlinker --gc-sections -T linker.ld -L/usr/lib/gcc-cross/aarch64-linux-gnu/12
-INCLUDES = -I. -I/usr/include -I/usr/include/c++/12
+INCLUDES = -I.
 
 SRC_DIR=.
 BUILD_DIR=./build
@@ -50,26 +46,22 @@ SRCS := $(shell find $(SRC_DIR) -name "*.cpp" -or -name "*.c" -or -name "*.S")
 OBJS := $(SRCS:%=$(BUILD_DIR)/%.o)
 
 
-all: $(BUILD_DIR)/$(IMAGE) MAKE_BUILD_DIR
+all: $(BUILD_DIR)/$(IMAGE)
 
-.PHONY: MAKE_BUILD_DIR
-
-MAKE_BUILD_DIR:
-	mkdir -p $(BUILD_DIR)
-
-.PHONY: $(BUILD_DIR)/$(IMAGE)
-
-$(BUILD_DIR)/$(IMAGE): $(OBJS)
-	${LD} ${LFLAGS} $^ -o $@
+$(BUILD_DIR)/$(IMAGE): $(OBJS) | $(BUILD_DIR)
+	${LD} ${LFLAGS} $^ ${LIBS} -o $@
 	${OBJDUMP} -D $@ > $(BUILD_DIR)/kernel.list
 
-$(BUILD_DIR)/%.S.o: %.S
-	$(CC) ${CFLAGS} ${INCLUDES} -c $< -o $@			# for include header file in assembly
+$(BUILD_DIR):
+	mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/%.c.o: %.c
+$(BUILD_DIR)/%.S.o: %.S | $(BUILD_DIR)
 	$(CC) ${CFLAGS} ${INCLUDES} -c $< -o $@
 
-$(BUILD_DIR)/%.cpp.o: %.cpp
+$(BUILD_DIR)/%.c.o: %.c | $(BUILD_DIR)
+	$(CC) ${CFLAGS} ${INCLUDES} -c $< -o $@
+
+$(BUILD_DIR)/%.cpp.o: %.cpp | $(BUILD_DIR)
 	$(CC) ${CPPFLAGS} ${INCLUDES} -c $< -o $@
 
 run:
@@ -88,4 +80,4 @@ connect_debug:
 clean:
 	rm -f $(BUILD_DIR)/*
 
-.PHONY: run clean
+.PHONY: all run debug connect_debug clean
