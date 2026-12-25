@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, test, and publish release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install AArch64 toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            qemu-system-arm \
+            python3
+
+      - name: Build kernel
+        run: make clean && make
+
+      - name: Run tests
+        run: make test
+
+      - name: Package release artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          TAG="${GITHUB_REF_NAME}"
+          cp build/kernel.elf "dist/a653_micro_os-${TAG}.elf"
+          cp build/kernel.list "dist/a653_micro_os-${TAG}.list"
+          tar -czf "dist/a653_micro_os-${TAG}.tar.gz" \
+            build/kernel.elf \
+            build/kernel.list \
+            README.md \
+            TODO.md \
+            Makefile \
+            linker.ld
+          (cd dist && sha256sum *.elf *.list *.tar.gz > SHA256SUMS.txt)
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* --generate-notes --title "Release ${TAG}"
+          fi

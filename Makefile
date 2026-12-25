@@ -8,6 +8,8 @@ CROSS = aarch64-linux-gnu
 CC = ${CROSS}-gcc
 LD = ${CROSS}-gcc
 OBJDUMP = ${CROSS}-objdump
+QEMU ?= qemu-system-aarch64
+PYTHON ?= python3
 
 DEFINES = -DPRINTF_INCLUDE_CONFIG_H -DDEBUG
 
@@ -66,12 +68,15 @@ $(BUILD_DIR)/%.cpp.o: %.cpp | $(BUILD_DIR)
 
 run:
 	$(MAKE) $(BUILD_DIR)/$(IMAGE)
-	qemu-system-aarch64 -machine ${MACHINE} -cpu ${CPU} -m 1G -serial stdio -nographic -nodefaults -kernel $(BUILD_DIR)/$(IMAGE)
+	$(QEMU) -machine ${MACHINE} -cpu ${CPU} -m 1G -serial stdio -nographic -nodefaults -kernel $(BUILD_DIR)/$(IMAGE)
+
+test: $(BUILD_DIR)/$(IMAGE)
+	ELF=$(BUILD_DIR)/$(IMAGE) QEMU=$(QEMU) PYTHON=$(PYTHON) ./tests/run_tests.sh
 
 debug:
 	echo "Run: gdb-multiarch and target remote localhost:1234"
 	$(MAKE) $(BUILD_DIR)/$(IMAGE)
-	qemu-system-aarch64 -s -S -machine ${MACHINE} -cpu ${CPU} -m 1G -serial stdio -nographic -nodefaults -kernel $(BUILD_DIR)/$(IMAGE)
+	$(QEMU) -s -S -machine ${MACHINE} -cpu ${CPU} -m 1G -serial stdio -nographic -nodefaults -kernel $(BUILD_DIR)/$(IMAGE)
 
 connect_debug:
 	echo "Run target remote localhost:1234"
@@ -80,4 +85,4 @@ connect_debug:
 clean:
 	rm -f $(BUILD_DIR)/*
 
-.PHONY: all run debug connect_debug clean
+.PHONY: all run test debug connect_debug clean

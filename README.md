@@ -277,6 +277,31 @@ Clean:
 make clean
 ```
 
+Test:
+
+```sh
+make test
+```
+
+`make test` builds the kernel, checks the ELF structure (static link, entry
+point, required symbols, 2 KiB-aligned vector table), and runs a QEMU smoke
+test that verifies scheduler priority order and periodic task wakeups.
+
+CI/CD workflows live in `.github/workflows/`:
+
+- `ci.yml` builds and tests pushes and pull requests, then uploads the kernel
+  ELF and disassembly as build artifacts.
+- `release.yml` runs on `v*` tags, builds and tests the kernel, packages the
+  ELF/disassembly/source bundle with SHA-256 checksums, and creates a GitHub
+  release with the generated assets.
+
+Create a release by pushing a version tag:
+
+```sh
+git tag v0.1.0
+git push github v0.1.0
+```
+
 The demo tasks print messages at 1 s, 2 s, and 3 s intervals. The initial
 scheduler dump before the scheduler starts shows `Task3`, `Task2`, `Task1`,
 and `IdleTask` in ready-queue priority order.

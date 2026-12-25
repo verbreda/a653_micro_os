@@ -89,11 +89,11 @@ Prioritized list of remaining bugs and suggested improvements for
     so editing a header such as `task.h` may not rebuild dependent objects.
     Add dependency generation and include the generated files.
 
-12. [ ] **Add automated QEMU tests and CI.**
-    There is no regression test for context switching, priorities, sleep
-    wakeups, timer ticks, critical nesting, or interrupt handling. Add a
-    scripted QEMU test target that checks expected output/timeouts, plus CI
-    running a clean build and smoke test.
+12. [x] **Add automated QEMU tests and CI.**
+    `tests/test_elf.sh` checks ELF structure/symbols, `tests/test_qemu.py`
+    boots the kernel under QEMU and verifies scheduler priority ordering and
+    sleep wakeups, `make test` runs both, and GitHub Actions workflows are in
+    `.github/workflows/`.
 
 13. [ ] **Add task stack overflow detection.**
     There is no stack canary/watermark or overflow hook. Add a stack fill
