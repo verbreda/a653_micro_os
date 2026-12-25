@@ -1,6 +1,66 @@
+/*
+ * portASM.S - AArch64 context switching and exception entry/exit port
+ *
+ * Runtime execution model:
+ *   - Tasks execute at EL1t (PSTATE.SP = 0), so their stack is SP_EL0.
+ *   - Kernel/startup code and exception handlers execute at EL1h using the
+ *     separate SP_EL1 handler stack.
+ *   - On exception entry from a task, the CPU switches to EL1h/SP_EL1;
+ *     SWIInterruptHandler/IRQInterruptHandler then save the task context on
+ *     the task's SP_EL0 stack and store the new SP in the TCB.
+ *   - All context switches happen with interrupts masked (exception entry
+ *     sets DAIF.I and ERET restores the target task's PSTATE/DAIF).
+ *
+ * Symbols expected from C:
+ *   g_pRunningTask              - pointer to the currently selected TCB.
+ *                                 Its first field (offset 0) must be
+ *                                 pxTopOfStack, where this file stores SP.
+ *   ullCriticalNesting          - current task's critical-section depth; saved
+ *                                 in the task frame and restored on switch.
+ *   ullPortInterruptNesting     - IRQ nesting depth; only the outermost IRQ
+ *                                 performs a context switch.
+ *   ullPortYieldRequired        - non-zero requests a switch at IRQ exit.
+ *   IRQInterrupt                - C IRQ dispatcher (IAR/EOI and device work).
+ *   RescheduleNow               - C scheduler decision function.
+ *
+ * Caller/callee ABI:
+ *   The C handlers are compiled for the standard AArch64 AAPCS64, so
+ *   X19-X28 (and the low 64 bits of Q8-Q15) are callee-saved by C.  The IRQ
+ *   path saves all caller-clobbered GPRs before calling IRQInterrupt; a full
+ *   save including callee-saved state is performed by SAVE_CONTEXT only when
+ *   a context switch is actually requested.
+ *
+ * ---------------------------------------------------------------------------
+ * Full task context frame (saved on the task's SP_EL0 stack)
+ * ---------------------------------------------------------------------------
+ * SAVE_CONTEXT pushes downward, so the saved SP points at the lowest address:
+ *
+ *   Offset   Size   Contents
+ *   0x000    0x020  Q30, Q31
+ *   0x020    0x020  Q28, Q29
+ *   ...             ... (descending pairs) ...
+ *   0x1E0    0x020  Q0, Q1
+ *   0x200    0x008  FPCR
+ *   0x208    0x008  FPSR
+ *   0x210    0x008  Filler / XZR pad
+ *   0x218    0x008  ullCriticalNesting value
+ *   0x220    0x008  ELR_EL1 (return address / task entry point)
+ *   0x228    0x008  SPSR_EL1 (task PSTATE / exception return state)
+ *   0x230    0x010  X30, XZR pad
+ *   0x240    0x010  X28, X29
+ *   ...             ... (descending pairs) ...
+ *   0x320    0x010  X0, X1
+ *   -----------------------------------------------------------------------
+ *   Total frame size: 0x330 bytes = 816 bytes = 102 64-bit words.
+ *
+ * tasks.c builds the initial frame with the same size and layout
+ * (INITIAL_FRAME_WORDS = 102, ELR index 68, SPSR index 69).  Keeping these
+ * layouts in sync is required for correct task startup and switching.
+ */
+
 .text
 
-/* Variables and functions. */
+/* External C symbols referenced by the port. */
 .extern g_pRunningTask
 .extern RescheduleNow
 .extern IRQInterrupt
@@ -8,15 +68,37 @@
 .extern ullCriticalNesting
 .extern ullPortYieldRequired
 
+/* Symbols exported to the vector table and scheduler. */
 .global IRQInterruptHandler
 .global SWIInterruptHandler
 .global StartFirstTask
 
 
+/*
+ * SAVE_CONTEXT
+ *
+ * Save the complete interrupted/running task context onto the current task's
+ * SP_EL0 stack and record the resulting stack pointer in
+ * g_pRunningTask->pxTopOfStack.
+ *
+ * Preconditions:
+ *   - SP_EL1 (handler stack) is active on entry (SPSEL = 1).
+ *   - g_pRunningTask points to a valid TCB whose first field is pxTopOfStack.
+ *   - The caller already saved any live temporary registers it needs.
+ *
+ * Postconditions:
+ *   - The task frame (0x330 bytes) is at the lowest address of the task stack.
+ *   - The saved SP is stored at *(g_pRunningTask) (offset 0 of the TCB).
+ *   - SPSEL is restored to 1 (handler stack active).
+ *   - ELR_EL1/SPSR_EL1 are unchanged and remain valid for resumption.
+ *
+ * Clobbers: X0, X1 (in addition to SP/SPSEL).
+ */
 .macro SAVE_CONTEXT
-    /* Tasks execute in EL1t, so the task stack is SP_EL0. */
+    /* Select the task stack bank (SP_EL0); continue using SP as its alias. */
     MSR     SPSEL, #0
 
+    /* Save X0-X30 plus one zero pad word as 16 register pairs. */
     STP     X0, X1, [SP, #-0x10]!
     STP     X2, X3, [SP, #-0x10]!
     STP     X4, X5, [SP, #-0x10]!
@@ -34,16 +116,20 @@
     STP     X28, X29, [SP, #-0x10]!
     STP     X30, XZR, [SP, #-0x10]!
 
+    /* Save the exception return address and saved program status. */
     MRS     X0, ELR_EL1
     MRS     X1, SPSR_EL1
     STP     X0, X1, [SP, #-0x10]!
 
-    /* Save the per-task critical section nesting count. */
+    /*
+     * Save the per-task critical-section nesting count.  Layout is
+     * [filler, critical_nesting] at low/high addresses respectively.
+     */
     LDR     X0, ullCriticalNestingConst
     LDR     X1, [X0]
     STP     XZR, X1, [SP, #-0x10]!
 
-    /* Save FP/SIMD control and register state. */
+    /* Save floating-point control/status and all Q0-Q31 SIMD/FP registers. */
     MRS     X0, FPCR
     MRS     X1, FPSR
     STP     X0, X1, [SP, #-0x10]!
@@ -65,28 +151,52 @@
     STP     Q28, Q29, [SP, #-0x20]!
     STP     Q30, Q31, [SP, #-0x20]!
 
+    /* Load g_pRunningTask and store the saved task SP in TCB offset 0. */
     LDR     X0, g_pRunningTaskConst
-    LDR     X1, [X0]
+    LDR     X1, [X0]                  /* X1 = g_pRunningTask (TCB pointer). */
+    MOV     X0, SP                    /* X0 = saved task SP_EL0. */
+    STR     X0, [X1]                  /* TCB->pxTopOfStack = SP. */
 
-    MOV     X0, SP
-    STR     X0, [X1]
-
-    /* Switch back to the handler stack (SP_EL1). */
+    /* Select the handler stack bank again before returning to C/assembly. */
     MSR     SPSEL, #1
 .endm
 
 
+/*
+ * RESTORE_CONTEXT
+ *
+ * Restore the task referenced by g_pRunningTask from its SP_EL0 stack and
+ * enter it with ERET.  This macro never returns to the caller on success.
+ *
+ * Preconditions:
+ *   - g_pRunningTask points to the TCB of the task to resume.
+ *   - TCB->pxTopOfStack points to a complete 0x330-byte frame.
+ *   - Interrupts are masked while the switch is in progress.
+ *
+ * Behavior:
+ *   - Switches to SP_EL0, loads the saved SP from the TCB, and pops the
+ *     frame in exact reverse order of SAVE_CONTEXT.
+ *   - Restores FPCR/FPSR, per-task critical nesting, ELR/SPSR, and all GPRs.
+ *   - Restores SP_EL1 (SPSEL = 1) before ERET; ERET then restores the task's
+ *     PSTATE (including SP_EL0 selection and DAIF) from SPSR_EL1.
+ *
+ * Clobbers: all GPRs and Q registers (they are overwritten with the restored
+ * task context); X2/X3 are used as temporary registers before X0-X30 are
+ * popped from the frame.
+ */
 .macro RESTORE_CONTEXT
+    /* Ensure all prior memory accesses are visible before loading context. */
     DSB     SY
     ISB     SY
 
+    /* Select the task stack bank and load the task's saved SP. */
     MSR     SPSEL, #0
-
     LDR     X0, g_pRunningTaskConst
     LDR     X1, [X0]
-    LDR     X0, [X1]
+    LDR     X0, [X1]                  /* X0 = TCB->pxTopOfStack. */
     MOV     SP, X0
 
+    /* Restore Q registers in reverse push order. */
     LDP     Q30, Q31, [SP], #0x20
     LDP     Q28, Q29, [SP], #0x20
     LDP     Q26, Q27, [SP], #0x20
@@ -104,19 +214,22 @@
     LDP     Q2, Q3, [SP], #0x20
     LDP     Q0, Q1, [SP], #0x20
 
+    /* Restore floating-point control and status registers. */
     LDP     X0, X1, [SP], #0x10
     MSR     FPCR, X0
     MSR     FPSR, X1
 
-    /* Restore the per-task critical nesting count. */
-    LDP     X2, X3, [SP], #0x10
+    /* Restore the per-task critical-section nesting count from the frame. */
+    LDP     X2, X3, [SP], #0x10       /* X2 = pad, X3 = nesting count. */
     LDR     X0, ullCriticalNestingConst
     STR     X3, [X0]
 
-    LDP     X0, X1, [SP], #0x10  /* ELR and SPSR */
+    /* Restore exception return address and saved PSTATE. */
+    LDP     X0, X1, [SP], #0x10       /* X0 = ELR, X1 = SPSR. */
     MSR     SPSR_EL1, X1
     MSR     ELR_EL1, X0
 
+    /* Restore X0-X30 in reverse push order. */
     LDP     X30, XZR, [SP], #0x10
     LDP     X28, X29, [SP], #0x10
     LDP     X26, X27, [SP], #0x10
@@ -134,32 +247,58 @@
     LDP     X2, X3, [SP], #0x10
     LDP     X0, X1, [SP], #0x10
 
-    /* Switch back to the handler stack before exception return. */
+    /*
+     * Restore SP_EL1 as the active stack bank before ERET.  ERET itself
+     * switches to the target task's SP (SP_EL0) according to SPSR_EL1.SP.
+     */
     MSR     SPSEL, #1
     ERET
 .endm
 
 
 /******************************************************************************
- * SWIInterruptHandler is used to perform a context switch (SVC #0).
+ * SWIInterruptHandler
+ *
+ * Synchronous-exception entry for SVC calls (both SP0 and SPx vector groups
+ * point here).  SchedYield()/SchedSleepUntil() execute SVC #0 to request a
+ * context switch.
+ *
+ * Flow:
+ *   1. SAVE_CONTEXT stores the calling task on its SP_EL0 stack.
+ *   2. ESR_EL1.EC is checked; 0x15 identifies an AArch64 SVC instruction.
+ *   3. Non-SVC synchronous exceptions enter Abort (spin) to preserve state
+ *      for a debugger instead of attempting a switch.
+ *   4. RescheduleNow() updates g_pRunningTask.
+ *   5. RESTORE_CONTEXT resumes the selected task; when the same task is
+ *      selected, execution continues at the instruction after SVC.
  *****************************************************************************/
 .align 8
 .type SWIInterruptHandler, %function
 SWIInterruptHandler:
     SAVE_CONTEXT
+
+    /* ESR_EL1.EC is bits [31:26]; 0x15 = SVC from AArch64. */
     MRS     X0, ESR_EL1
     LSR     X1, X0, #26
-
-    CMP     X1, #0x15   /* 0x15 = SVC instruction. */
+    CMP     X1, #0x15
     B.NE    Abort
 
+    /* Select the next task, then enter it (or resume after SVC). */
     BL      RescheduleNow
     RESTORE_CONTEXT
 
+/* Fatal stop for unexpected synchronous exceptions taken on this entry. */
 Abort:
     B       .
 
 
+/******************************************************************************
+ * StartFirstTask
+ *
+ * Called by SchedulerStart() after the first task has been selected and
+ * g_pRunningTask is valid.  Ensures scheduler memory writes are visible and
+ * restores the first task context.  This function does not return.
+ *****************************************************************************/
 .align 8
 .type StartFirstTask, %function
 StartFirstTask:
@@ -169,12 +308,38 @@ StartFirstTask:
 
 
 /******************************************************************************
- * IRQInterruptHandler handles IRQ entry and exit.
+ * IRQInterruptHandler
+ *
+ * IRQ exception entry/exit for the SP0 (task) and SPx (handler) vector
+ * groups.  The CPU has switched to EL1h/SP_EL1 on entry and interrupts are
+ * masked.
+ *
+ * Handler stack frame (temporary, on SP_EL1):
+ *   - X0-X19, X29, X30 (callee-clobbered GPRs for the C call)
+ *   - ELR_EL1, SPSR_EL1
+ *   - old interrupt nesting count and the address of the nesting variable
+ *
+ * Flow:
+ *   1. Save caller-clobbered state and ELR/SPSR on SP_EL1.
+ *   2. Increment ullPortInterruptNesting and remember the old value.
+ *   3. Call IRQInterrupt(), which acknowledges via GICC_IAR, dispatches the
+ *      device handler, and completes via GICC_EOIR.
+ *   4. Restore the nesting count.  If the old value was non-zero (nested
+ *      IRQ), skip all context-switch logic and return directly.
+ *   5. For the outermost IRQ, check ullPortYieldRequired.  If zero, unwind
+ *      the handler frame and ERET back to the interrupted context.
+ *   6. If a switch is requested, clear the request flag, restore the
+ *      interrupted GPR/ELR/SPSR state from the handler frame, then use
+ *      SAVE_CONTEXT to capture the full task context, call RescheduleNow(),
+ *      and RESTORE_CONTEXT into the next task.
+ *
+ * Interrupts remain masked throughout; ERET restores the target PSTATE from
+ * SPSR_EL1, including the target task's DAIF mask.
  *****************************************************************************/
 .align 8
 .type IRQInterruptHandler, %function
 IRQInterruptHandler:
-    /* Save volatile registers on the EL1 handler stack. */
+    /* Save caller-clobbered GPRs that the C handler may overwrite. */
     STP     X0, X1, [SP, #-0x10]!
     STP     X2, X3, [SP, #-0x10]!
     STP     X4, X5, [SP, #-0x10]!
@@ -187,37 +352,46 @@ IRQInterruptHandler:
     STP     X18, X19, [SP, #-0x10]!
     STP     X29, X30, [SP, #-0x10]!
 
+    /* Save exception return state so the interrupted context can be resumed. */
     MRS     X2, ELR_EL1
     MRS     X3, SPSR_EL1
     STP     X2, X3, [SP, #-0x10]!
 
-    /* Increment the interrupt nesting count. */
+    /*
+     * Increment ullPortInterruptNesting.  Save both the old count and the
+     * variable address so the same address can be used to restore it.
+     */
     LDR     X5, ullPortInterruptNestingConst
     LDR     X1, [X5]
     ADD     X6, X1, #1
     STR     X6, [X5]
     STP     X1, X5, [SP, #-0x10]!
 
-    /* Interrupts remain masked during the C handler. */
+    /* Interrupts are masked; call the C dispatcher. */
     BL      IRQInterrupt
 
-    /* Restore the nesting count and check whether this was a nested IRQ. */
+    /* Restore the previous nesting count and check for a nested IRQ exit. */
     LDP     X1, X5, [SP], #0x10
     STR     X1, [X5]
     CMP     X1, #0
     B.NE    Exit_IRQ_No_Context_Switch
 
-    /* Is a context switch required? */
+    /* Outermost IRQ: check whether the scheduler requested a switch. */
     LDR     X0, ullPortYieldRequiredConst
     LDR     X1, [X0]
     CMP     X1, #0
     B.EQ    Exit_IRQ_No_Context_Switch
 
+    /* Consume the yield request. */
     MOV     X2, #0
     STR     X2, [X0]
 
-    /* Restore task register/ELR/SPSR state before saving the full context. */
-    LDP     X4, X5, [SP], #0x10
+    /*
+     * Reform the interrupted context from the temporary handler frame so
+     * SAVE_CONTEXT (which reads live ELR/SPSR/GPRs) saves the original task
+     * state rather than the C handler's clobbered registers.
+     */
+    LDP     X4, X5, [SP], #0x10       /* X4 = ELR, X5 = SPSR. */
     MSR     SPSR_EL1, X5
     MSR     ELR_EL1, X4
 
@@ -233,12 +407,20 @@ IRQInterruptHandler:
     LDP     X2, X3, [SP], #0x10
     LDP     X0, X1, [SP], #0x10
 
+    /*
+     * SP_EL1 now points at its handler-entry value.  Save the interrupted
+     * task on SP_EL0, select the next task, and resume it.
+     */
     SAVE_CONTEXT
     BL      RescheduleNow
     RESTORE_CONTEXT
 
+/*
+ * IRQ exit without a context switch: restore ELR/SPSR and caller-clobbered
+ * GPRs from the handler stack and return to the interrupted context.
+ */
 Exit_IRQ_No_Context_Switch:
-    LDP     X4, X5, [SP], #0x10
+    LDP     X4, X5, [SP], #0x10       /* X4 = ELR, X5 = SPSR. */
     MSR     SPSR_EL1, X5
     MSR     ELR_EL1, X4
 
@@ -257,10 +439,15 @@ Exit_IRQ_No_Context_Switch:
     ERET
 
 
+/*
+ * Literal pool holding 64-bit addresses of C globals used by the port.
+ * Loading through these constants avoids assuming PC-relative reachability
+ * of C symbols and keeps the assembly position-independent-friendly.
+ */
 .align 8
-g_pRunningTaskConst: .dword g_pRunningTask
-ullCriticalNestingConst: .dword ullCriticalNesting
+g_pRunningTaskConst:         .dword g_pRunningTask
+ullCriticalNestingConst:     .dword ullCriticalNesting
 ullPortInterruptNestingConst: .dword ullPortInterruptNesting
-ullPortYieldRequiredConst: .dword ullPortYieldRequired
+ullPortYieldRequiredConst:   .dword ullPortYieldRequired
 
 .end

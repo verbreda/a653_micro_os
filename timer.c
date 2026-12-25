@@ -22,13 +22,13 @@ void timer_handler(void)
 {
     g_tickCount++;
 
-    if(g_tickHandler != 0)
+    if (g_tickHandler != 0)
     {
         g_tickHandler();
     }
 
     /* Request a reschedule for time slicing or if a sleeping task is due. */
-    if(((g_tickCount % 100ULL) == 0ULL) || (SchedCheckBlockedTasks() > 0))
+    if (((g_tickCount % 100ULL) == 0ULL) || (SchedCheckBlockedTasks() > 0))
     {
         RescheduleRequest();
     }
@@ -38,14 +38,13 @@ void timer_handler(void)
     raw_write_cntv_cval_el0(nextCompare);
 }
 
-
 void TimerStart(void)
 {
     gic_v3_initialize();
     disable_cntv();
     g_ticksPerSec = raw_read_cntfrq_el0();
     g_timerPeriod = (uint64_t)g_ticksPerSec / (uint64_t)configTICK_RATE_HZ;
-    if(g_timerPeriod == 0)
+    if (g_timerPeriod == 0)
     {
         g_timerPeriod = 1;
     }
@@ -55,7 +54,6 @@ void TimerStart(void)
     /* Keep interrupts masked until the first task starts (ERET restores
      * the task's unmasked PSTATE). */
 }
-
 
 void sleep(uint32_t s)
 {

@@ -4,8 +4,6 @@
 #include "task.h"
 #include "sched.h"
 
-// #include <stdlib>
-
 #define STACK_DEPTH 0x500u
 
 static StackType_t task1Stack[STACK_DEPTH];
@@ -14,52 +12,46 @@ static StackType_t task3Stack[STACK_DEPTH];
 
 void task1(void)
 {
-    uint64_t a =0;
-    while(1)
+    uint64_t a = 0;
+    while (1)
     {
-       a++;
-       EnterCritical();
-       printf("Task 1: Seconds %u\r\n", (uint32_t)a);
-       ExitCritical();
-       sleep(1);
-       //SchedShow();
+        a++;
+        EnterCritical();
+        printf("Task 1: Seconds %u\r\n", (uint32_t)a);
+        ExitCritical();
+        sleep(1);
     }
-
 }
-
 
 void task2(void)
 {
     uint64_t b = 0;
-    while(1)
+    while (1)
     {
-       b++;
-       EnterCritical();
-       printf("Task 2: Seconds %u\r\n", (uint32_t)b);
-       ExitCritical();
+        b++;
+        EnterCritical();
+        printf("Task 2: Seconds %u\r\n", (uint32_t)b);
+        ExitCritical();
 
-       sleep(2);
-       
-       //SchedShow();
+        sleep(2);
     }
 }
 
 void task3(void)
 {
     uint64_t c = 0;
-    while(1)
+    while (1)
     {
-       c++;
-       EnterCritical();
-       printf("Task 3: Seconds %u\r\n", (uint32_t)c);
-       ExitCritical();
+        c++;
+        EnterCritical();
+        printf("Task 3: Seconds %u\r\n", (uint32_t)c);
+        ExitCritical();
 
-       sleep(3);
-       //SchedShow();
+        sleep(3);
     }
 }
 
-int main(void) 
+int main(void)
 {
     SchedulerInit();
 
@@ -71,10 +63,8 @@ int main(void)
     TimerStart();
     SchedulerStart();
 
-    
-    //Should never get here
+    /* Should never get here. */
     printf("ERROR: something went wrong\r\n");
 
     return 0;
 }
-
