@@ -1,217 +1,250 @@
-/* -*- mode: c; coding:utf-8 -*- */
-/**********************************************************************/
-/*  OS kernel sample                                                  */
-/*  Copyright 2014 Takeharu KATO                                      */
-/*                                                                    */
-/*  Arm Generic Interrupt Controller(PL390)                           */
-/*                                                                    */
-/**********************************************************************/
+/*
+ * gic_v3.c - ARM GICv3 driver for a653_micro_os (QEMU virt layout)
+ *
+ * GICv3 splits the interrupt controller into:
+ *   - Distributor (GICD) for shared peripheral interrupts (SPIs)
+ *   - Per-CPU Redistributors (GICR) for SGIs/PPIs, including the timer PPI
+ *   - CPU interface accessed through ICC_*_EL1 system registers
+ *
+ * This driver configures CPU0's redistributor and uses system-register
+ * access for interrupt acknowledgment (ICC_IAR1_EL1) and completion
+ * (ICC_EOIR1_EL1). GICv3 uses 64-bit distributor control writes and requires
+ * waiting for GICD_CTLR.RWP after enabling affinity routing/group enables.
+ */
 
-/**********************************************************************/
-/*  armv8-bare-metal                                                  */
-/*  Copyright 2018 Nienfeng Yao                                       */
-/*                                                                    */
-/*  Reference: ARM® Generic Interrupt Controller Architecture         */
-/*      Specification GIC architecture version 3.0 and version 4.0    */
-/*                                                                    */
-/**********************************************************************/
 #include <stdint.h>
 #include "board.h"
 #include "exception.h"
+#include "gic.h"
 #include "gic_v3.h"
-#include "uart.h"
 
-/* Initialize GIC Controller */
-static void init_gicc(void)
+static inline uint32_t gic_mmio_read32(uintptr_t address)
 {
-    uint32_t pending_irq;
+    return *(volatile uint32_t *)address;
+}
 
-    /* Disable CPU interface */
-    *REG_GIC_GICC_CTLR = GICC_CTLR_DISABLE;
+static inline void gic_mmio_write32(uintptr_t address, uint32_t value)
+{
+    *(volatile uint32_t *)address = value;
+}
 
-    /* Set the priority level as the lowest priority */
-    /* Note: Higher priority corresponds to a lower Priority field value in the GIC_PMR.
-     * In addition to this, writing 255 to the GICC_PMR always sets it to the
-     * largest supported priority field value.
-     */
-    *REG_GIC_GICC_PMR = GICC_PMR_PRIO_MIN;
+static inline uint8_t gic_mmio_read8(uintptr_t address)
+{
+    return *(volatile uint8_t *)address;
+}
 
-    /* Handle all of interrupts in a single group */
-    *REG_GIC_GICC_BPR = GICC_BPR_NO_GROUP;
+static inline void gic_mmio_write8(uintptr_t address, uint8_t value)
+{
+    *(volatile uint8_t *)address = value;
+}
 
-    /* Clear all of the active interrupts */
-    for (;;)
+static uintptr_t gicv3_redistributor_base(void)
+{
+    return (uintptr_t)(GICV3_GICR_BASE + (GICV3_CPU_INDEX * GICV3_GICR_STRIDE));
+}
+
+static uintptr_t gicv3_sgi_base(void)
+{
+    return gicv3_redistributor_base() + GICV3_GICR_SGI_OFFSET;
+}
+
+static void gicv3_distributor_wait_rwp(void)
+{
+    while (gic_mmio_read32((uintptr_t)GICV3_GICD_BASE + GICV3_GICD_CTLR_OFFSET) &
+           GICV3_GICD_CTLR_RWP)
     {
-        uint32_t iar = *REG_GIC_GICC_IAR;
-        pending_irq = iar & GICC_IAR_INTR_IDMASK;
-        if (pending_irq == GICC_IAR_SPURIOUS_INTR)
-        {
-            break;
-        }
-        *REG_GIC_GICC_EOIR = pending_irq;
     }
-
-    /* Enable CPU interface */
-    *REG_GIC_GICC_CTLR = GICC_CTLR_ENABLE;
 }
 
-static void init_gicd(void)
+static void gicv3_wake_redistributor(void)
 {
-    int32_t i, regs_nr;
+    uintptr_t waker = gicv3_redistributor_base() + GICV3_GICR_WAKER_OFFSET;
+    uint32_t value = gic_mmio_read32(waker);
 
-    /* Disable distributor */
-    *REG_GIC_GICD_CTLR = GIC_GICD_CTLR_DISABLE;
+    value &= ~GICV3_GICR_WAKER_PROCESSOR_SLEEP;
+    gic_mmio_write32(waker, value);
 
-    /* Disable all IRQs */
-    regs_nr = (GIC_INT_MAX + GIC_GICD_INT_PER_REG - 1) / GIC_GICD_INT_PER_REG;
-    for (i = 0; regs_nr > i; ++i)
-        *REG_GIC_GICD_ICENABLER(i) = ~((uint32_t)(0));
-
-    /* Clear all pending IRQs */
-    regs_nr = (GIC_INT_MAX + GIC_GICD_INT_PER_REG - 1) / GIC_GICD_INT_PER_REG;
-    for (i = 0; regs_nr > i; ++i)
-        *REG_GIC_GICD_ICPENDR(i) = ~((uint32_t)(0));
-
-    /* Set all of interrupt priorities as the lowest priority */
-    regs_nr = (GIC_INT_MAX + GIC_GICD_IPRIORITY_PER_REG - 1) / GIC_GICD_IPRIORITY_PER_REG;
-    for (i = 0; regs_nr > i; i++)
-        *REG_GIC_GICD_IPRIORITYR(i) = ~((uint32_t)(0));
-
-    /* Set target of all of shared peripherals to processor 0 */
-    for (i = GIC_INTNO_SPI0 / GIC_GICD_ITARGETSR_PER_REG;
-         ((GIC_INT_MAX + (GIC_GICD_ITARGETSR_PER_REG - 1)) / GIC_GICD_ITARGETSR_PER_REG) > i; ++i)
-        *REG_GIC_GICD_ITARGETSR(i) = (uint32_t)GIC_GICD_ITARGETSR_CORE0_TARGET_BMAP;
-
-    /* Set trigger type for all peripheral interrupts level triggered */
-    for (i = GIC_INTNO_PPI0 / GIC_GICD_ICFGR_PER_REG;
-         (GIC_INT_MAX + (GIC_GICD_ICFGR_PER_REG - 1)) / GIC_GICD_ICFGR_PER_REG > i; ++i)
-        *REG_GIC_GICD_ICFGR(i) = GIC_GICD_ICFGR_LEVEL;
-
-    /* Enable distributor */
-    *REG_GIC_GICD_CTLR = GIC_GICD_CTLR_ENABLE;
+    while (gic_mmio_read32(waker) & GICV3_GICR_WAKER_CHILDREN_ASLEEP)
+    {
+    }
 }
 
-/** Disable IRQ
-    @param[in] irq IRQ number
- */
-void gicd_disable_int(irq_no irq)
+static void gicv3_cpu_interface_init(void)
 {
-    *REG_GIC_GICD_ICENABLER((irq / GIC_GICD_ICENABLER_PER_REG)) =
-        1U << (irq % GIC_GICD_ICENABLER_PER_REG);
+    uint64_t sre;
+
+    __asm__ volatile("mrs %0, ICC_SRE_EL1" : "=r"(sre));
+    sre |= 1ULL; /* ICC_SRE_EL1.SRE = 1: enable EL1 system-register access. */
+    __asm__ volatile("msr ICC_SRE_EL1, %0" ::"r"(sre) : "memory");
+    __asm__ volatile("isb" ::: "memory");
+
+    __asm__ volatile("msr ICC_PMR_EL1, %0" ::"r"((uint64_t)GICV3_PMR_PRIO_MIN) : "memory");
+    __asm__ volatile("msr ICC_BPR1_EL1, %0" ::"r"((uint64_t)0) : "memory");
+    __asm__ volatile("msr ICC_IGRPEN1_EL1, %0" ::"r"((uint64_t)1) : "memory");
+    __asm__ volatile("isb" ::: "memory");
 }
 
-/** Enable IRQ
-    @param[in] irq IRQ number
- */
-void gicd_enable_int(irq_no irq)
+static void gicv3_distributor_init(void)
 {
-    *REG_GIC_GICD_ISENABLER((irq / GIC_GICD_ISENABLER_PER_REG)) =
-        1U << (irq % GIC_GICD_ISENABLER_PER_REG);
+    uintptr_t gicd = (uintptr_t)GICV3_GICD_BASE;
+    uint32_t ctlr = gic_mmio_read32(gicd + GICV3_GICD_CTLR_OFFSET);
+
+    /* Disable interrupt groups while configuring affinity routing. */
+    ctlr &= ~(GICV3_GICD_CTLR_ENABLE_GRP0 | GICV3_GICD_CTLR_ENABLE_GRP1NS |
+              GICV3_GICD_CTLR_ENABLE_GRP1S);
+    gic_mmio_write32(gicd + GICV3_GICD_CTLR_OFFSET, ctlr);
+    gicv3_distributor_wait_rwp();
+
+    /* Enable affinity routing for non-secure accesses. */
+    ctlr |= GICV3_GICD_CTLR_ARE_NS;
+    gic_mmio_write32(gicd + GICV3_GICD_CTLR_OFFSET, ctlr);
+    gicv3_distributor_wait_rwp();
+
+    /* Enable Group 1 non-secure interrupts. */
+    ctlr |= GICV3_GICD_CTLR_ENABLE_GRP1NS;
+    gic_mmio_write32(gicd + GICV3_GICD_CTLR_OFFSET, ctlr);
+    gicv3_distributor_wait_rwp();
+
+    __asm__ volatile("dsb sy" ::: "memory");
 }
 
-/** Clear a pending interrupt
-    @param[in] irq IRQ number
- */
-void gicd_clear_pending(irq_no irq)
+static void gicv3_redistributor_init(void)
 {
-    *REG_GIC_GICD_ICPENDR((irq / GIC_GICD_ICPENDR_PER_REG)) = 1U
-                                                              << (irq % GIC_GICD_ICPENDR_PER_REG);
-}
-
-/** Set an interrupt target processor
-    @param[in] irq IRQ number
-    @param[in] p   Target processor mask
-    0x1 processor 0
-    0x2 processor 1
-    0x4 processor 2
-    0x8 processor 3
- */
-static void gicd_set_target(irq_no irq, uint32_t p)
-{
+    uintptr_t sgi = gicv3_sgi_base();
+    uint32_t cfg;
     uint32_t shift;
-    uint32_t reg;
 
-    shift = (irq % GIC_GICD_ITARGETSR_PER_REG) * GIC_GICD_ITARGETSR_SIZE_PER_REG;
+    /* Disable and clear all SGIs/PPIs on this CPU, then assign Group 1 NS. */
+    gic_mmio_write32(sgi + GICV3_GICR_ICENABLER0_OFFSET, 0xFFFFFFFFU);
+    gic_mmio_write32(sgi + GICV3_GICR_ICPENDR0_OFFSET, 0xFFFFFFFFU);
+    gic_mmio_write32(sgi + GICV3_GICR_IGROUPR0_OFFSET, 0xFFFFFFFFU);
 
-    reg = *REG_GIC_GICD_ITARGETSR(irq / GIC_GICD_ITARGETSR_PER_REG);
-    reg &= ~(((uint32_t)(0xff)) << shift);
-    reg |= (p << shift);
-    *REG_GIC_GICD_ITARGETSR(irq / GIC_GICD_ITARGETSR_PER_REG) = reg;
+    /* Set the timer PPI priority (higher numeric value = lower priority). */
+    gic_mmio_write8(sgi + GICV3_GICR_IPRIORITYR0_OFFSET + TIMER_IRQ, GICV3_TIMER_PRIORITY);
+
+    /* Configure the timer PPI as level-sensitive (ICFGR1 covers PPIs 16-31). */
+    shift = (uint32_t)(TIMER_IRQ - 16) * 2U;
+    cfg = gic_mmio_read32(sgi + GICV3_GICR_ICFGR1_OFFSET);
+    cfg &= ~(3U << shift);
+    gic_mmio_write32(sgi + GICV3_GICR_ICFGR1_OFFSET, cfg);
+
+    __asm__ volatile("dsb sy" ::: "memory");
+
+    /* Enable the timer PPI in the redistributor. */
+    gic_mmio_write32(sgi + GICV3_GICR_ISENABLER0_OFFSET, (1U << TIMER_IRQ));
+    __asm__ volatile("dsb sy" ::: "memory");
 }
 
-/** Set an interrupt priority
-    @param[in] irq  IRQ number
-    @param[in] prio Interrupt priority in Arm specific expression
- */
-static void gicd_set_priority(irq_no irq, uint32_t prio)
+static void gicv3_configure_ppi(irq_no irq, uint32_t enable, uint32_t clear_pending)
 {
-    uint32_t shift;
-    uint32_t reg;
+    uintptr_t sgi = gicv3_sgi_base();
+    uint32_t mask = 1U << (uint32_t)irq;
 
-    shift = (irq % GIC_GICD_IPRIORITY_PER_REG) * GIC_GICD_IPRIORITY_SIZE_PER_REG;
-    reg = *REG_GIC_GICD_IPRIORITYR(irq / GIC_GICD_IPRIORITY_PER_REG);
-    reg &= ~(((uint32_t)(0xff)) << shift);
-    reg |= (prio << shift);
-    *REG_GIC_GICD_IPRIORITYR(irq / GIC_GICD_IPRIORITY_PER_REG) = reg;
+    if (clear_pending)
+    {
+        gic_mmio_write32(sgi + GICV3_GICR_ICPENDR0_OFFSET, mask);
+    }
+    if (enable)
+    {
+        gic_mmio_write32(sgi + GICV3_GICR_ISENABLER0_OFFSET, mask);
+    }
+    else
+    {
+        gic_mmio_write32(sgi + GICV3_GICR_ICENABLER0_OFFSET, mask);
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
 }
 
-/** Configure IRQ
-    @param[in] irq     IRQ number
-    @param[in] config  Configuration value for GICD_ICFGR
- */
-static void gicd_config(irq_no irq, unsigned int config)
+void gic_initialize(void)
 {
-    uint32_t shift;
-    uint32_t reg;
+    gicv3_distributor_init();
+    gicv3_wake_redistributor();
+    gicv3_redistributor_init();
+    gicv3_cpu_interface_init();
 
-    shift = (irq % GIC_GICD_ICFGR_PER_REG) *
-            GIC_GICD_ICFGR_SIZE_PER_REG; /* GICD_ICFGR has 16 fields, each field has 2bits. */
-
-    reg = *REG_GIC_GICD_ICFGR(irq / GIC_GICD_ICFGR_PER_REG);
-
-    reg &= ~(((uint32_t)(0x03)) << shift); /* Clear the field */
-    reg |= (((uint32_t)config) << shift);  /* Set the value to the field correponding to irq */
-    *REG_GIC_GICD_ICFGR(irq / GIC_GICD_ICFGR_PER_REG) = reg;
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
 }
 
-/** Send End of Interrupt to IRQ line for GIC
-    @param[in] ctrlr   IRQ controller information
-    @param[in] irq     IRQ number
- */
-void gic_v3_eoi(irq_no irq)
+int gic_find_pending_irq(irq_no *irqp)
 {
-    *REG_GIC_GICC_EOIR = (uint32_t)irq;
-}
+    uint64_t iar;
+    irq_no id;
 
-/* Initialize GIC IRQ controller.
- * RyanYao: 2018/07/20
- *    Assumes the current access is security because GICD_CTLR.DS is 0b0 and
- *    we can access it.
- */
-void gic_v3_initialize(void)
-{
-    init_gicd();
-    init_gicc();
-    gicd_config(TIMER_IRQ, GIC_GICD_ICFGR_LEVEL);
-    gicd_set_priority(TIMER_IRQ, 0xF0U); /* Low priority, above priority mask */
-    gicd_set_target(TIMER_IRQ, 0x1);     /* processor 0 */
-    gicd_clear_pending(TIMER_IRQ);
-    gicd_enable_int(TIMER_IRQ);
-}
+    __asm__ volatile("mrs %0, ICC_IAR1_EL1" : "=r"(iar) : : "memory");
+    id = (irq_no)((uint32_t)iar & GICV3_IAR_INTID_MASK);
 
-/** Acknowledge the next pending IRQ from the CPU interface.
-    @param[out] irqp Acknowledged IRQ number
- */
-int gic_v3_find_pending_irq(irq_no *irqp)
-{
-    uint32_t iar = *REG_GIC_GICC_IAR;
-    irq_no id = (irq_no)(iar & GICC_IAR_INTR_IDMASK);
-
-    if (id == (irq_no)GICC_IAR_SPURIOUS_INTR)
+    if (id == (irq_no)GICV3_SPURIOUS_INTID)
     {
         return IRQ_NOT_FOUND;
     }
 
     *irqp = id;
     return IRQ_FOUND;
+}
+
+void gic_eoi(irq_no irq)
+{
+    __asm__ volatile("msr ICC_EOIR1_EL1, %0" ::"r"((uint64_t)(uint32_t)irq) : "memory");
+    __asm__ volatile("isb" ::: "memory");
+}
+
+void gicd_disable_int(irq_no irq)
+{
+    if (irq < 0)
+    {
+        return;
+    }
+
+    if (irq < 32)
+    {
+        gicv3_configure_ppi(irq, 0U, 0U);
+        return;
+    }
+
+    uintptr_t gicd = (uintptr_t)GICV3_GICD_BASE;
+    uint32_t index = (uint32_t)irq / 32U;
+    uint32_t bit = (uint32_t)irq % 32U;
+    gic_mmio_write32(gicd + GICV3_GICD_ICENABLER_OFFSET + (index * 4U), 1U << bit);
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+void gicd_enable_int(irq_no irq)
+{
+    if (irq < 0)
+    {
+        return;
+    }
+
+    if (irq < 32)
+    {
+        gicv3_configure_ppi(irq, 1U, 0U);
+        return;
+    }
+
+    uintptr_t gicd = (uintptr_t)GICV3_GICD_BASE;
+    uint32_t index = (uint32_t)irq / 32U;
+    uint32_t bit = (uint32_t)irq % 32U;
+    gic_mmio_write32(gicd + GICV3_GICD_ISENABLER_OFFSET + (index * 4U), 1U << bit);
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+void gicd_clear_pending(irq_no irq)
+{
+    if (irq < 0)
+    {
+        return;
+    }
+
+    if (irq < 32)
+    {
+        gicv3_configure_ppi(irq, 0U, 1U);
+        return;
+    }
+
+    uintptr_t gicd = (uintptr_t)GICV3_GICD_BASE;
+    uint32_t index = (uint32_t)irq / 32U;
+    uint32_t bit = (uint32_t)irq % 32U;
+    gic_mmio_write32(gicd + GICV3_GICD_ICPENDR_OFFSET + (index * 4U), 1U << bit);
+    __asm__ volatile("dsb sy" ::: "memory");
 }

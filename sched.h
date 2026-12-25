@@ -69,6 +69,22 @@ void SchedulerAddTask(struct TCB_s *pTask);
  */
 void SchedSleepUntil(uint64_t wakeTimeMS);
 
+/**
+ * @brief Save DAIF state and mask IRQs for scheduler-queue access.
+ *
+ * Internal scheduler lock used by task/scheduler APIs and ISR paths. Calls
+ * may nest; each SchedLock() must be paired with SchedUnlock() using the
+ * returned state.
+ * @return Previous DAIF register value.
+ */
+uint64_t SchedLock(void);
+
+/**
+ * @brief Restore IRQ masking state saved by SchedLock().
+ * @param state Value returned by the matching SchedLock() call.
+ */
+void SchedUnlock(uint64_t state);
+
 #ifdef __cplusplus
 }
 #endif

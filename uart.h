@@ -9,6 +9,18 @@ extern "C"
 #include <stdint.h>
 
 /**
+ * @brief Save DAIF state and disable IRQs for atomic console output.
+ * @return Previous DAIF register value.
+ */
+uint64_t uart_lock(void);
+
+/**
+ * @brief Restore IRQ masking state saved by uart_lock().
+ * @param state Value returned by the matching uart_lock() call.
+ */
+void uart_unlock(uint64_t state);
+
+/**
  * @brief Write bytes to the UART for stdout/stderr file descriptors.
  * @param file File descriptor (1 for stdout, 2 for stderr).
  * @param ptr Buffer containing the data to write.

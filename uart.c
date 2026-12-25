@@ -1,31 +1,26 @@
 #include "uart.h"
+#include "task.h"
 
 volatile unsigned int *const UART0DR = (unsigned int *)0x09000000;
 volatile unsigned int *const UART0FR = (unsigned int *)0x09000018;
 
-void _putchar(char c)
+uint64_t uart_lock(void)
 {
-    uart_putc(c);
+    uint64_t daif;
+    __asm__ volatile("mrs %0, daif" : "=r"(daif)::"memory");
+    DISABLE_INTERRUPTS();
+    return daif;
 }
 
-int _write(int file, const char *ptr, int len)
+void uart_unlock(uint64_t state)
 {
-    int count = len;
-
-    if ((file == 1) || (file == 2))
+    if ((state & (1ULL << 7)) == 0ULL)
     {
-        while (count > 0)
-        {
-            uart_putc(*ptr);
-            ++ptr;
-            --count;
-        }
+        ENABLE_INTERRUPTS();
     }
-
-    return len;
 }
 
-void uart_putc(const char c)
+static void uart_putc_unlocked(char c)
 {
     /* Wait for UART to become ready to transmit. */
     while ((*UART0FR) & (1 << 5))
@@ -34,22 +29,65 @@ void uart_putc(const char c)
     *UART0DR = c; /* Transmit char. */
 }
 
+void _putchar(char c)
+{
+    uart_putc(c);
+}
+
+int _write(int file, const char *ptr, int len)
+{
+    if ((file != 1) && (file != 2))
+    {
+        return len;
+    }
+
+    uint64_t state = uart_lock();
+    for (int i = 0; i < len; i++)
+    {
+        uart_putc_unlocked(ptr[i]);
+    }
+    uart_unlock(state);
+
+    return len;
+}
+
+void uart_putc(const char c)
+{
+    uint64_t state = uart_lock();
+    uart_putc_unlocked(c);
+    uart_unlock(state);
+}
+
 void uart_puthex(uint64_t n)
 {
     const char *hexdigits = "0123456789ABCDEF";
+    uint64_t state = uart_lock();
 
-    uart_putc('0');
-    uart_putc('x');
+    uart_putc_unlocked('0');
+    uart_putc_unlocked('x');
     for (int i = 60; i >= 0; i -= 4)
     {
-        uart_putc(hexdigits[(n >> i) & 0xf]);
+        uart_putc_unlocked(hexdigits[(n >> i) & 0xf]);
         if (i == 32)
-            uart_putc(' ');
+        {
+            uart_putc_unlocked(' ');
+        }
     }
+
+    uart_unlock(state);
 }
 
 void uart_puts(const char *s)
 {
+    if (s == NULL)
+    {
+        return;
+    }
+
+    uint64_t state = uart_lock();
     for (int i = 0; s[i] != '\0'; i++)
-        uart_putc((unsigned char)s[i]);
+    {
+        uart_putc_unlocked((char)s[i]);
+    }
+    uart_unlock(state);
 }

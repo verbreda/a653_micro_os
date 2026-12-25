@@ -3,6 +3,7 @@
 #include "printf.h"
 #include "task.h"
 #include "sched.h"
+#include "uart.h"
 
 #define STACK_DEPTH 0x500u
 
@@ -10,42 +11,45 @@ static StackType_t task1Stack[STACK_DEPTH];
 static StackType_t task2Stack[STACK_DEPTH];
 static StackType_t task3Stack[STACK_DEPTH];
 
-void task1(void)
+void task1(void *pvParameters)
 {
+    (void)pvParameters;
     uint64_t a = 0;
     while (1)
     {
         a++;
-        EnterCritical();
+        uint64_t state = uart_lock();
         printf("Task 1: Seconds %u\r\n", (uint32_t)a);
-        ExitCritical();
+        uart_unlock(state);
         sleep(1);
     }
 }
 
-void task2(void)
+void task2(void *pvParameters)
 {
+    (void)pvParameters;
     uint64_t b = 0;
     while (1)
     {
         b++;
-        EnterCritical();
+        uint64_t state = uart_lock();
         printf("Task 2: Seconds %u\r\n", (uint32_t)b);
-        ExitCritical();
+        uart_unlock(state);
 
         sleep(2);
     }
 }
 
-void task3(void)
+void task3(void *pvParameters)
 {
+    (void)pvParameters;
     uint64_t c = 0;
     while (1)
     {
         c++;
-        EnterCritical();
+        uint64_t state = uart_lock();
         printf("Task 3: Seconds %u\r\n", (uint32_t)c);
-        ExitCritical();
+        uart_unlock(state);
 
         sleep(3);
     }
@@ -55,9 +59,9 @@ int main(void)
 {
     SchedulerInit();
 
-    TaskCreate("Task1", 1, task1, task1Stack, STACK_DEPTH);
-    TaskCreate("Task2", 2, task2, task2Stack, STACK_DEPTH);
-    TaskCreate("Task3", 3, task3, task3Stack, STACK_DEPTH);
+    TaskCreate("Task1", 1, task1, NULL, task1Stack, STACK_DEPTH);
+    TaskCreate("Task2", 2, task2, NULL, task2Stack, STACK_DEPTH);
+    TaskCreate("Task3", 3, task3, NULL, task3Stack, STACK_DEPTH);
 
     SchedShow();
     TimerStart();

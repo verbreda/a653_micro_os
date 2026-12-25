@@ -1,4 +1,3 @@
-
 #ifndef INC_TASK_H
 #define INC_TASK_H
 
@@ -40,12 +39,22 @@ extern "C"
 #define configTICK_RATE_HZ 1000
 #endif
 
+/** Minimum task stack depth in StackType_t words (2 KiB). */
+#define TASK_MIN_STACK_WORDS 256u
+
 typedef uint64_t TickType_t;
 
-typedef void (*TaskFunction_t)(void);
+/**
+ * @brief Task entry point function type.
+ * @param pvParameters Task-specific argument passed in X0 at task entry.
+ */
+typedef void (*TaskFunction_t)(void *);
 
 #define configSTACK_DEPTH_TYPE StackType_t
 typedef uint64_t StackType_t;
+
+/** Fill pattern used for unallocated task-stack words and canary checks. */
+#define TASK_STACK_FILL_PATTERN ((StackType_t)0xA5A5A5A5A5A5A5A5ULL)
 
 #define portSTACK_GROWTH (-1)
 #define portTICK_PERIOD_MS ((TickType_t)1000 / configTICK_RATE_HZ)
@@ -68,11 +77,23 @@ typedef uint64_t StackType_t;
 #error "Invalid portBYTE_ALIGNMENT definition"
 #endif /* if portBYTE_ALIGNMENT == 32 */
 
+/**
+ * @brief Task execution state stored in the TCB.
+ */
+typedef enum
+{
+    TASK_STATE_UNUSED = 0, /**< TCB slot is free and can be reused. */
+    TASK_STATE_READY,      /**< Task is on the ready queue. */
+    TASK_STATE_RUNNING,    /**< Task is currently selected to run. */
+    TASK_STATE_BLOCKED,    /**< Task is sleeping until wakeTimeMS. */
+    TASK_STATE_SUSPENDED   /**< Task is suspended and not queued. */
+} TaskState_t;
+
 typedef struct TCB_s
 {
-    volatile StackType_t *
-        pxTopOfStack; /**< Points to the location of the last item placed on the tasks stack.  THIS MUST BE THE FIRST MEMBER OF THE TCB STRUCT. */
-    StackType_t *pxStack; /**< Points to the start of the stack. */
+    volatile StackType_t *pxTopOfStack; /**< Saved SP/TOP OF STACK. MUST BE FIRST. */
+    StackType_t *pxStack;               /**< Lowest address of the task stack. */
+    StackType_t *pxStackTop;            /**< Exclusive end address of the task stack. */
 
     char pcTaskName[configMAX_TASK_NAME_LEN];
 
@@ -80,22 +101,116 @@ typedef struct TCB_s
     struct TCB_s *pNext;
     uint32_t priority;
     uint64_t wakeTimeMS;
-    bool blocked;
+    TaskState_t state;
 } TCB_t, *TaskHandle_t;
 
 /**
  * @brief Create a statically allocated task and add it to the ready queue.
+ *
+ * The caller owns the stack buffer for the lifetime of the task (and for the
+ * lifetime of the TCB slot if the task is later deleted and the slot reused).
+ * Stack memory is filled with TASK_STACK_FILL_PATTERN and checked for
+ * overflow at context switches.
+ *
  * @param name Human-readable task name (truncated to fit the TCB).
  * @param prio Task priority; higher numeric values run first.
  * @param pxTaskCode Entry point of the task function.
- * @param puxStackBuffer Caller-provided stack buffer (uint64_t words).
- * @param uxStackDepth Size of the stack buffer in StackType_t words.
- * @return Pointer to the new task's TCB, or NULL on invalid arguments or
- *         if the task table is full.
+ * @param pvParameters Argument passed to pxTaskCode in X0.
+ * @param puxStackBuffer Caller-provided stack buffer (StackType_t words).
+ * @param uxStackDepth Size of the stack buffer in StackType_t words; must be
+ *        at least TASK_MIN_STACK_WORDS.
+ * @return Pointer to the new task's TCB, or NULL on invalid arguments or if
+ *         no TCB slot is free.
  */
 TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t pxTaskCode,
-                        StackType_t *const puxStackBuffer,
+                        void *pvParameters, StackType_t *const puxStackBuffer,
                         const configSTACK_DEPTH_TYPE uxStackDepth);
+
+/**
+ * @brief Delete a task and free its TCB slot.
+ *
+ * The task is removed from all scheduler queues and its TCB state becomes
+ * TASK_STATE_UNUSED so a later TaskCreate() can reuse the slot. The task's
+ * stack buffer is supplied by the caller and is not freed by this function.
+ * The idle task cannot be deleted. Passing NULL deletes the current task,
+ * which switches away and never returns.
+ *
+ * @param xTask Task to delete, or NULL for the currently running task.
+ */
+void TaskDelete(TaskHandle_t xTask);
+
+/**
+ * @brief Delete the currently running task (equivalent to TaskDelete(NULL)).
+ */
+void TaskDeleteSelf(void);
+
+/**
+ * @brief Suspend a task so it will not be scheduled until resumed.
+ *
+ * The idle task cannot be suspended. Passing NULL suspends the current task
+ * and switches away; the call returns when the task is later resumed.
+ * Suspending a sleeping task removes it from the blocked queue.
+ *
+ * @param xTask Task to suspend, or NULL for the currently running task.
+ */
+void TaskSuspend(TaskHandle_t xTask);
+
+/**
+ * @brief Resume a previously suspended task.
+ *
+ * If xTask is not suspended this function has no effect. Resuming a task with
+ * a higher priority than the running task requests a reschedule.
+ *
+ * @param xTask Task to resume.
+ */
+void TaskResume(TaskHandle_t xTask);
+
+/**
+ * @brief Change a task's priority.
+ *
+ * If the task is ready it is reinserted in priority order. If the change
+ * makes another ready task higher priority than the running task, a
+ * reschedule is requested.
+ *
+ * @param xTask Task whose priority changes, or NULL for the current task.
+ * @param prio New priority; higher numeric values run first.
+ */
+void TaskSetPriority(TaskHandle_t xTask, uint32_t prio);
+
+/**
+ * @brief Check a task's stack canary and saved stack pointer for overflow.
+ *
+ * Invokes vApplicationStackOverflowHook() if the stack canary at the bottom
+ * of the task stack was overwritten or if the saved stack pointer is outside
+ * the task stack bounds.
+ *
+ * @param xTask Task to check.
+ */
+void TaskCheckStackOverflow(TaskHandle_t xTask);
+
+/**
+ * @brief Mark the currently running task as using FP/SIMD registers.
+ *
+ * Context switches skip saving/restoring Q0-Q31, FPCR, and FPSR for tasks
+ * that never call this function. A task must call TaskUsesFPU() before it
+ * executes any floating-point or SIMD instruction.
+ */
+void TaskUsesFPU(void);
+
+/** Port macro for FreeRTOS-style explicit FPU opt-in. */
+#define portTASK_USES_FLOATING_POINT() TaskUsesFPU()
+
+/**
+ * @brief Stack-overflow hook called when TaskCheckStackOverflow() detects
+ *        corruption in a task stack.
+ *
+ * The default implementation in tasks.c is weak and prints the task name
+ * before halting. Applications may override it.
+ *
+ * @param xTask Task whose stack overflowed.
+ * @param pcTaskName Name of the offending task.
+ */
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName);
 
 /**
  * @brief Enter a critical section by masking IRQs and incrementing nesting.

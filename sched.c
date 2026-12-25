@@ -4,9 +4,12 @@
 #include "task.h"
 #include "printf.h"
 #include "timer.h"
+#include "uart.h"
 
 /* Set to 1 to pend a context switch from an ISR. */
 volatile uint64_t ullPortYieldRequired = 0;
+
+extern volatile uint64_t ullPortInterruptNesting;
 
 typedef struct TCBQueue_s
 {
@@ -18,6 +21,7 @@ TCBQueue_t g_readyQueue;
 TCBQueue_t g_blockedQueue;
 
 static bool g_schedulerStarted = false;
+static TaskHandle_t g_idleTask = NULL;
 
 /**
  * @brief Remove a task from a scheduler queue.
@@ -43,8 +47,11 @@ static struct TCB_s *SchedPopHead(TCBQueue_t *pQueue);
 #define IDLE_STACK_DEPTH 0x200u
 
 static StackType_t idleTaskStack[IDLE_STACK_DEPTH];
-static void SchedIdleTask(void)
+
+static void SchedIdleTask(void *pvParameters)
 {
+    (void)pvParameters;
+
     while (1)
     {
         /* Idle waits for the next interrupt instead of busy-spinning. */
@@ -52,15 +59,36 @@ static void SchedIdleTask(void)
     }
 }
 
+uint64_t SchedLock(void)
+{
+    uint64_t daif;
+    __asm__ volatile("mrs %0, daif" : "=r"(daif)::"memory");
+    DISABLE_INTERRUPTS();
+    return daif;
+}
+
+void SchedUnlock(uint64_t state)
+{
+    if ((state & (1ULL << 7)) == 0ULL)
+    {
+        ENABLE_INTERRUPTS();
+    }
+}
+
 void SchedulerInit(void)
 {
+    uint64_t lockState = SchedLock();
+
     g_pRunningTask = NULL;
     g_readyQueue.pHead = NULL;
     g_blockedQueue.pHead = NULL;
     g_schedulerStarted = false;
+    g_idleTask = NULL;
     ullPortYieldRequired = 0;
 
-    TaskCreate("IdleTask", 0, SchedIdleTask, idleTaskStack, IDLE_STACK_DEPTH);
+    g_idleTask = TaskCreate("IdleTask", 0, SchedIdleTask, NULL, idleTaskStack, IDLE_STACK_DEPTH);
+
+    SchedUnlock(lockState);
 }
 
 static void SchedAddToQueue(TCBQueue_t *pQueue, struct TCB_s *pTask)
@@ -128,6 +156,12 @@ static void SchedRemoveFromQueue(TCBQueue_t *pQueue, struct TCB_s *pTask)
     }
 }
 
+static void SchedRemoveFromQueues(struct TCB_s *pTask)
+{
+    SchedRemoveFromQueue(&g_readyQueue, pTask);
+    SchedRemoveFromQueue(&g_blockedQueue, pTask);
+}
+
 static struct TCB_s *SchedPopHead(TCBQueue_t *pQueue)
 {
     struct TCB_s *pRetVal = pQueue->pHead;
@@ -146,8 +180,10 @@ void SchedulerAddTask(struct TCB_s *pTask)
         return;
     }
 
+    uint64_t lockState = SchedLock();
+
     pTask->pNext = NULL;
-    pTask->blocked = false;
+    pTask->state = TASK_STATE_READY;
     SchedAddToQueue(&g_readyQueue, pTask);
 
     /* If the scheduler is already running, a new higher-priority task
@@ -156,11 +192,23 @@ void SchedulerAddTask(struct TCB_s *pTask)
     {
         RescheduleRequest();
     }
+
+    SchedUnlock(lockState);
 }
 
 void SchedulerStart(void)
 {
+    uint64_t lockState = SchedLock();
+
     g_pRunningTask = SchedPopHead(&g_readyQueue);
+    if (g_pRunningTask != NULL)
+    {
+        g_pRunningTask->state = TASK_STATE_RUNNING;
+        g_schedulerStarted = true;
+    }
+
+    SchedUnlock(lockState);
+
     if (g_pRunningTask == NULL)
     {
         while (1)
@@ -170,7 +218,6 @@ void SchedulerStart(void)
         }
     }
 
-    g_schedulerStarted = true;
     StartFirstTask();
 }
 
@@ -193,6 +240,7 @@ void SchedYield(void)
  * Returns the number of tasks moved. */
 int SchedCheckBlockedTasks(void)
 {
+    uint64_t lockState = SchedLock();
     int moved = 0;
     uint64_t now = GetTimeMS();
     struct TCB_s *pT = g_blockedQueue.pHead;
@@ -204,7 +252,7 @@ int SchedCheckBlockedTasks(void)
         if (now >= pT->wakeTimeMS)
         {
             SchedRemoveFromQueue(&g_blockedQueue, pT);
-            pT->blocked = false;
+            pT->state = TASK_STATE_READY;
             pT->wakeTimeMS = 0;
             SchedAddToQueue(&g_readyQueue, pT);
             moved++;
@@ -213,11 +261,13 @@ int SchedCheckBlockedTasks(void)
         pT = pNext;
     }
 
+    SchedUnlock(lockState);
     return moved;
 }
 
 void RescheduleNow(void)
 {
+    uint64_t lockState = SchedLock();
     uint64_t now = GetTimeMS();
 
     SchedCheckBlockedTasks();
@@ -227,37 +277,215 @@ void RescheduleNow(void)
     if (pPreviousRunningTask == NULL)
     {
         g_pRunningTask = SchedPopHead(&g_readyQueue);
+        if (g_pRunningTask != NULL)
+        {
+            g_pRunningTask->state = TASK_STATE_RUNNING;
+        }
+        SchedUnlock(lockState);
         return;
     }
 
-    if (pPreviousRunningTask->blocked && pPreviousRunningTask->wakeTimeMS > now)
+    if (pPreviousRunningTask->state == TASK_STATE_RUNNING)
     {
-        SchedAddToQueue(&g_blockedQueue, pPreviousRunningTask);
-    }
-    else
-    {
-        pPreviousRunningTask->blocked = false;
+        TaskCheckStackOverflow(pPreviousRunningTask);
+        pPreviousRunningTask->state = TASK_STATE_READY;
         SchedAddToQueue(&g_readyQueue, pPreviousRunningTask);
     }
+    else if (pPreviousRunningTask->state == TASK_STATE_BLOCKED)
+    {
+        TaskCheckStackOverflow(pPreviousRunningTask);
+        if (pPreviousRunningTask->wakeTimeMS > now)
+        {
+            SchedAddToQueue(&g_blockedQueue, pPreviousRunningTask);
+        }
+        else
+        {
+            pPreviousRunningTask->state = TASK_STATE_READY;
+            pPreviousRunningTask->wakeTimeMS = 0;
+            SchedAddToQueue(&g_readyQueue, pPreviousRunningTask);
+        }
+    }
+    /* Deleted or suspended current tasks are not re-queued. */
 
     struct TCB_s *pNextRunningTask = SchedPopHead(&g_readyQueue);
     if (pNextRunningTask == NULL)
     {
         /* Should not happen because the idle task is always runnable, but
-         * recover rather than leaving g_pRunningTask dangling. */
-        if (pPreviousRunningTask->blocked)
+         * keep the previous task running rather than leaving a dangling
+         * pointer if it was requeued. */
+        if (pPreviousRunningTask->state == TASK_STATE_READY)
         {
-            SchedRemoveFromQueue(&g_blockedQueue, pPreviousRunningTask);
-            pPreviousRunningTask->blocked = false;
+            SchedRemoveFromQueue(&g_readyQueue, pPreviousRunningTask);
+            pPreviousRunningTask->state = TASK_STATE_RUNNING;
         }
+        SchedUnlock(lockState);
         return;
     }
 
+    TaskCheckStackOverflow(pNextRunningTask);
+    pNextRunningTask->state = TASK_STATE_RUNNING;
     g_pRunningTask = pNextRunningTask;
+
+    SchedUnlock(lockState);
+}
+
+void TaskDelete(TaskHandle_t xTask)
+{
+    TaskHandle_t target = (xTask != NULL) ? xTask : g_pRunningTask;
+    if (target == NULL)
+    {
+        return;
+    }
+
+    uint64_t lockState = SchedLock();
+
+    if (target->state == TASK_STATE_UNUSED || target == g_idleTask)
+    {
+        SchedUnlock(lockState);
+        return;
+    }
+
+    bool self = (target == g_pRunningTask);
+
+    if (self)
+    {
+        target->state = TASK_STATE_UNUSED;
+        target->wakeTimeMS = 0;
+        SchedUnlock(lockState);
+
+        SchedYield();
+
+        /* A deleted task must never be resumed. */
+        for (;;)
+        {
+            __asm__ volatile("wfi" ::: "memory");
+        }
+    }
+
+    SchedRemoveFromQueues(target);
+    target->state = TASK_STATE_UNUSED;
+    target->wakeTimeMS = 0;
+    target->pxTopOfStack = NULL;
+
+    SchedUnlock(lockState);
+}
+
+void TaskDeleteSelf(void)
+{
+    TaskDelete(NULL);
+}
+
+void TaskSuspend(TaskHandle_t xTask)
+{
+    TaskHandle_t target = (xTask != NULL) ? xTask : g_pRunningTask;
+    if (target == NULL)
+    {
+        return;
+    }
+
+    uint64_t lockState = SchedLock();
+
+    if (target->state == TASK_STATE_UNUSED || target->state == TASK_STATE_SUSPENDED ||
+        target == g_idleTask)
+    {
+        SchedUnlock(lockState);
+        return;
+    }
+
+    bool self = (target == g_pRunningTask);
+
+    if (self)
+    {
+        target->state = TASK_STATE_SUSPENDED;
+        target->wakeTimeMS = 0;
+        SchedUnlock(lockState);
+
+        SchedYield();
+        return;
+    }
+
+    SchedRemoveFromQueues(target);
+    target->state = TASK_STATE_SUSPENDED;
+    target->wakeTimeMS = 0;
+
+    SchedUnlock(lockState);
+}
+
+void TaskResume(TaskHandle_t xTask)
+{
+    if (xTask == NULL)
+    {
+        return;
+    }
+
+    bool needYield = false;
+    uint64_t lockState = SchedLock();
+
+    if (xTask->state == TASK_STATE_SUSPENDED)
+    {
+        xTask->wakeTimeMS = 0;
+        xTask->state = TASK_STATE_READY;
+        SchedAddToQueue(&g_readyQueue, xTask);
+
+        if (g_schedulerStarted && g_pRunningTask != NULL &&
+            g_pRunningTask->state == TASK_STATE_RUNNING &&
+            xTask->priority > g_pRunningTask->priority)
+        {
+            RescheduleRequest();
+            needYield = true;
+        }
+    }
+
+    SchedUnlock(lockState);
+
+    if (needYield && ullPortInterruptNesting == 0)
+    {
+        SchedYield();
+    }
+}
+
+void TaskSetPriority(TaskHandle_t xTask, uint32_t prio)
+{
+    TaskHandle_t target = (xTask != NULL) ? xTask : g_pRunningTask;
+    if (target == NULL)
+    {
+        return;
+    }
+
+    bool needYield = false;
+    uint64_t lockState = SchedLock();
+
+    if (target->state != TASK_STATE_UNUSED)
+    {
+        target->priority = prio;
+
+        if (target->state == TASK_STATE_READY)
+        {
+            SchedRemoveFromQueue(&g_readyQueue, target);
+            SchedAddToQueue(&g_readyQueue, target);
+        }
+
+        if (g_schedulerStarted && g_pRunningTask != NULL &&
+            g_pRunningTask->state == TASK_STATE_RUNNING && g_readyQueue.pHead != NULL &&
+            g_readyQueue.pHead->priority > g_pRunningTask->priority)
+        {
+            RescheduleRequest();
+            needYield = true;
+        }
+    }
+
+    SchedUnlock(lockState);
+
+    if (needYield && ullPortInterruptNesting == 0)
+    {
+        SchedYield();
+    }
 }
 
 void SchedShow(void)
 {
+    uint64_t uartState = uart_lock();
+
     printf("------------------------------------------------------------\r\n");
     if (g_pRunningTask != NULL)
     {
@@ -280,6 +508,8 @@ void SchedShow(void)
     }
     printf("\r\n");
     printf("------------------------------------------------------------\r\n");
+
+    uart_unlock(uartState);
 }
 
 void SchedSleepUntil(uint64_t wakeTimeMS)
@@ -289,12 +519,18 @@ void SchedSleepUntil(uint64_t wakeTimeMS)
         return;
     }
 
+    uint64_t lockState = SchedLock();
+
     if (wakeTimeMS <= GetTimeMS())
     {
+        SchedUnlock(lockState);
         return;
     }
 
     g_pRunningTask->wakeTimeMS = wakeTimeMS;
-    g_pRunningTask->blocked = true;
+    g_pRunningTask->state = TASK_STATE_BLOCKED;
+
+    SchedUnlock(lockState);
+
     SchedYield();
 }

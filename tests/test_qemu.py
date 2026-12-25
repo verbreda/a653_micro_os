@@ -36,6 +36,13 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--elf", default="build/kernel.elf", help="kernel ELF path")
     parser.add_argument("--qemu", default="qemu-system-aarch64", help="QEMU binary")
+    parser.add_argument(
+        "--gic-version",
+        type=int,
+        choices=(2, 3),
+        default=2,
+        help="GIC version passed to QEMU (2 or 3)",
+    )
     parser.add_argument("--timeout", type=float, default=15.0, help="timeout in seconds")
     return parser.parse_args()
 
@@ -50,7 +57,7 @@ def main():
     cmd = [
         args.qemu,
         "-machine",
-        "virt,gic-version=2",
+        f"virt,gic-version={args.gic_version}",
         "-cpu",
         "cortex-a53",
         "-m",
@@ -124,7 +131,7 @@ def main():
         print("--------------------------------", file=sys.stderr)
         return 1
 
-    print(f"test_qemu: PASS (matched {len(EXPECTED_LINES)} expected lines)")
+    print(f"test_qemu: PASS (GICv{args.gic_version}, matched {len(EXPECTED_LINES)} expected lines)")
     return 0
 
 

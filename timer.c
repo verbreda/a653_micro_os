@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include "aarch64.h"
 #include "board.h"
-#include "gic_v3.h"
+#include "gic.h"
 #include "timer.h"
 #include "task.h"
 #include "sched.h"
@@ -40,7 +40,7 @@ void timer_handler(void)
 
 void TimerStart(void)
 {
-    gic_v3_initialize();
+    gic_initialize();
     disable_cntv();
     g_ticksPerSec = raw_read_cntfrq_el0();
     g_timerPeriod = (uint64_t)g_ticksPerSec / (uint64_t)configTICK_RATE_HZ;

@@ -90,6 +90,11 @@ InEl2:
     mov      x0, #(1 << 31)           /* HCR_EL2.RW = 1 (EL1 is AArch64). */
     msr      hcr_el2, x0
     msr      cptr_el2, xzr            /* Allow EL1 FPU/SIMD instructions. */
+#if defined(GIC_VERSION) && (GIC_VERSION == 3)
+    mov      x0, #1
+    msr      ICC_SRE_EL2, x0          /* Allow EL1 ICC_*_EL1 system-register access. */
+    isb
+#endif
     mov      x0, #3                   /* CNTHCTL_EL2: EL1PCTEN=1, EL1PCEN=1. */
     msr      cnthctl_el2, x0
     msr      cntvoff_el2, xzr         /* Virtual counter offset = 0. */

@@ -40,4 +40,8 @@ jobs:
           path: |
             build/kernel.elf
             build/kernel.list
+            build/gic2/kernel.elf
+            build/gic2/kernel.list
+            build/gic3/kernel.elf
+            build/gic3/kernel.list
           if-no-files-found: error

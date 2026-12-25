@@ -1,0 +1,70 @@
+#ifndef GIC_H
+#define GIC_H
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+#if !defined(_BOARD_H)
+#error "Include board.h before this header file."
+#endif /* !_BOARD_H */
+
+#include <stdint.h>
+#include "exception.h"
+
+/* Select GICv2 or GICv3 at build time (default: GICv2). */
+#ifndef GIC_VERSION
+#define GIC_VERSION 2
+#endif
+
+#if (GIC_VERSION != 2) && (GIC_VERSION != 3)
+#error "GIC_VERSION must be 2 or 3"
+#endif
+
+typedef int32_t irq_no; /* IRQ number */
+
+/**
+ * @brief Initialize the configured GIC (GICv2 or GICv3).
+ *
+ * Configures the distributor/redistributor and CPU interface, enables the
+ * timer PPI, and leaves the GIC ready to deliver IRQs.
+ */
+void gic_initialize(void);
+
+/**
+ * @brief Acknowledge the next pending interrupt through the CPU interface.
+ * @param[out] irqp Receives the acknowledged interrupt ID on success.
+ * @return IRQ_FOUND if an interrupt was acknowledged, IRQ_NOT_FOUND if spurious.
+ */
+int gic_find_pending_irq(irq_no *irqp);
+
+/**
+ * @brief Signal end of interrupt to the GIC CPU interface.
+ * @param irq Interrupt ID acknowledged for the current interrupt.
+ */
+void gic_eoi(irq_no irq);
+
+/**
+ * @brief Disable an interrupt in the GIC distributor/redistributor.
+ * @param irq Interrupt ID to disable.
+ */
+void gicd_disable_int(irq_no irq);
+
+/**
+ * @brief Enable an interrupt in the GIC distributor/redistributor.
+ * @param irq Interrupt ID to enable.
+ */
+void gicd_enable_int(irq_no irq);
+
+/**
+ * @brief Clear a pending interrupt in the GIC distributor/redistributor.
+ * @param irq Interrupt ID whose pending bit is cleared.
+ */
+void gicd_clear_pending(irq_no irq);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* GIC_H */

@@ -2,13 +2,13 @@
 #include "uart.h"
 
 #include "board.h"
-#include "gic_v3.h"
+#include "gic.h"
 #include "timer.h"
 
 void IRQInterrupt(void)
 {
     irq_no irq;
-    int rc = gic_v3_find_pending_irq(&irq);
+    int rc = gic_find_pending_irq(&irq);
 
     if (rc == IRQ_FOUND)
     {
@@ -18,7 +18,7 @@ void IRQInterrupt(void)
         }
 
         /* Complete the interrupt in the CPU interface. */
-        gic_v3_eoi(irq);
+        gic_eoi(irq);
     }
 }
 

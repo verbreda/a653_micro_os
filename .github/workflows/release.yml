@@ -37,11 +37,15 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           TAG="${GITHUB_REF_NAME}"
-          cp build/kernel.elf "dist/a653_micro_os-${TAG}.elf"
-          cp build/kernel.list "dist/a653_micro_os-${TAG}.list"
+          cp build/gic2/kernel.elf "dist/a653_micro_os-${TAG}-gic2.elf"
+          cp build/gic2/kernel.list "dist/a653_micro_os-${TAG}-gic2.list"
+          cp build/gic3/kernel.elf "dist/a653_micro_os-${TAG}-gic3.elf"
+          cp build/gic3/kernel.list "dist/a653_micro_os-${TAG}-gic3.list"
           tar -czf "dist/a653_micro_os-${TAG}.tar.gz" \
-            build/kernel.elf \
-            build/kernel.list \
+            build/gic2/kernel.elf \
+            build/gic2/kernel.list \
+            build/gic3/kernel.elf \
+            build/gic3/kernel.list \
             README.md \
             TODO.md \
             Makefile \

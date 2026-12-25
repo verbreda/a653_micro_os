@@ -37,7 +37,7 @@ ENTRY="$(awk '/Entry point address:/ {print $4}' <<< "${ELF_HEADER}")"
 
 # Required symbols for boot, vectors, context switching, and scheduler.
 for sym in _boot _vector_table main SchedulerStart StartFirstTask \
-           SWIInterruptHandler IRQInterruptHandler TaskCreate; do
+           SWIInterruptHandler IRQInterruptHandler TaskCreate gic_initialize; do
     grep -qE " [TtBbDd] ${sym}$" <<< "${SYMBOLS}" || fail "missing symbol: ${sym}"
 done
 

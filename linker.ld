@@ -11,11 +11,13 @@
 /*******************************************************************/
 
 _STACK_SIZE = DEFINED(_STACK_SIZE) ? _STACK_SIZE : 4096;
-_HEAP_SIZE = DEFINED(_HEAP_SIZE) ? _HEAP_SIZE : 4096;
 
 _EL0_STACK_SIZE = DEFINED(_EL0_STACK_SIZE) ? _EL0_STACK_SIZE : 16384;
 _EL1_STACK_SIZE = DEFINED(_EL1_STACK_SIZE) ? _EL1_STACK_SIZE : 16384;
 _EL2_STACK_SIZE = DEFINED(_EL2_STACK_SIZE) ? _EL2_STACK_SIZE : 4096;
+
+/* Reserved guard band below each exception stack to catch/observe overflow. */
+_STACK_GUARD_SIZE = DEFINED(_STACK_GUARD_SIZE) ? _STACK_GUARD_SIZE : 256;
 
 /* Define Memories in the system */
 
@@ -269,36 +271,45 @@ _SDA_BASE_ = __sdata_start + ((__sbss_end - __sdata_start) / 2 );
 
 _SDA2_BASE_ = __sdata2_start + ((__sbss2_end - __sdata2_start) / 2 );
 
-/* Generate Stack and Heap definitions */
-
-.heap (NOLOAD) : {
-   . = ALIGN(64);
-   _heap = .;
-   HeapBase = .;
-   _heap_start = .;
-   . += _HEAP_SIZE;
-   _heap_end = .;
-   HeapLimit = .;
-} > ram
-
+/* Exception stacks with guard bands.  Stacks grow downward toward their
+ * ending `_elX_stack_end` symbols; the guard region is immediately below the
+ * usable stack so overflow lands in reserved space instead of adjacent data.
+ * No heap allocator is currently implemented, so no heap section is reserved.
+ */
 .stack (NOLOAD) : {
    . = ALIGN(64);
+   __el3_stack_guard_start = .;
+   . += _STACK_GUARD_SIZE;
    _el3_stack_end = .;
    . += _STACK_SIZE;
+   . = ALIGN(64);
    __el3_stack = .;
+   __el2_stack_guard_start = .;
+   . += _STACK_GUARD_SIZE;
    _el2_stack_end = .;
    . += _EL2_STACK_SIZE;
    . = ALIGN(64);
    __el2_stack = .;
+   __el1_stack_guard_start = .;
+   . += _STACK_GUARD_SIZE;
    _el1_stack_end = .;
    . += _EL1_STACK_SIZE;
    . = ALIGN(64);
    __el1_stack = .;
+   __el0_stack_guard_start = .;
+   . += _STACK_GUARD_SIZE;
    _el0_stack_end = .;
    . += _EL0_STACK_SIZE;
    . = ALIGN(64);
    __el0_stack = .;
 } > ram
+
+/* Validate minimum stack sizes against current boot/handler usage. */
+ASSERT(_STACK_SIZE >= 2048, "EL3 stack is too small")
+ASSERT(_EL2_STACK_SIZE >= 2048, "EL2 stack is too small")
+ASSERT(_EL1_STACK_SIZE >= 4096, "EL1 handler/main stack is too small")
+ASSERT(_EL0_STACK_SIZE >= 4096, "EL0 stack is too small")
+ASSERT(_STACK_GUARD_SIZE >= 64, "stack guard region is too small")
 
 /DISCARD/ : {
    *(.interp)

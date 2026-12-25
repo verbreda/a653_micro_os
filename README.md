@@ -2,8 +2,8 @@
 
 A small bare-metal AArch64 RTOS/scheduler for QEMU's `virt` machine and the
 Cortex-A53 CPU. It implements a static, priority-based preemptive scheduler,
-an AArch64 context-switch port, a GICv2 interrupt controller driver, an
-architected virtual-timer tick, and a simple PL011 UART console.
+an AArch64 context-switch port, configurable GICv2/GICv3 interrupt controller
+drivers, an architected virtual-timer tick, and a simple PL011 UART console.
 
 The code is intentionally compact and self-contained: it builds with a
 cross-GCC toolchain and no host operating system or standard library, and it
@@ -14,18 +14,24 @@ runs directly from QEMU `-kernel`.
 ## Features
 
 - AArch64 boot from EL3/EL2/EL1 down to EL1, single-core bring-up
-- Static task control blocks and task stacks (up to 16 tasks)
+- Static task control blocks and task stacks (up to 16 slots, reusable after deletion)
 - Priority-based preemptive scheduling; higher numeric priority runs first
-- Ready and blocked task queues with absolute-time sleep support
+- Ready, blocked, and suspended task states with sleep support
+- Task parameters, deletion, self-deletion, suspend, resume, and priority changes
+- Per-task stack fill pattern/canary with overflow detection and hook
 - EL1t tasks with separate EL1h handler stack
-- Full GPR context save/restore plus ELR/SPSR, FP/SIMD (`Q0-Q31`, `FPCR`,
-  `FPSR`), and per-task critical-section nesting
+- Full GPR context save/restore plus ELR/SPSR, per-task critical-section
+  nesting, and opt-in lazy FP/SIMD (`Q0-Q31`, `FPCR`, `FPSR`) context saving
+- Scheduler queue locking around task and ISR-visible state changes
 - Per-task critical sections (`EnterCritical` / `ExitCritical`)
 - ARM architected virtual timer (`CNTV`) tick
-- GICv2 distributor/CPU-interface initialization, IAR acknowledge and EOIR
-  completion, IRQ nesting counter
+- Build-time selectable GICv2 and GICv3 drivers with IAR acknowledgement and
+  EOIR completion; GICv3 uses redistributors and ICC system registers
+- IRQ nesting counter and atomic UART console output locking
 - PL011 UART polling output and small `printf` implementation
-- Static-link bare-metal Makefile build
+- Static-link bare-metal Makefile build with header dependency tracking
+- Automated ELF/QEMU tests for both GIC implementations and GitHub CI/release
+  workflows
 
 ---
 
@@ -42,10 +48,12 @@ runs directly from QEMU `-kernel`.
 | `task.h` | Task types, TCB definition, task/critical-section prototypes, port constants |
 | `sched.c` / `sched.h` | Scheduler queues, task selection, sleeping/yielding, scheduler printing |
 | `timer.c` / `timer.h` | Virtual timer setup, tick handler, tick/millisecond time, sleep helpers |
-| `gic_v3.c` / `gic_v3.h` | GIC distributor/CPU-interface driver (GICv2 MMIO layout) |
+| `gic.h` | Common GIC API and GICv2/GICv3 build-time selection macro |
+| `gic_v2.c` / `gic_v2.h` | GICv2 distributor/CPU-interface MMIO driver |
+| `gic_v3.c` / `gic_v3.h` | GICv3 distributor/redistributor/ICC system-register driver |
 | `exception.c` / `exception.h` | Top-level IRQ dispatch and fatal-exception handlers |
 | `aarch64.c` / `aarch64.h` | AArch64 timer/counter system-register accessors |
-| `uart.c` / `uart.h` | PL011 UART output functions |
+| `uart.c` / `uart.h` | PL011 UART output functions and console lock |
 | `printf.c` / `printf.h` / `printf_config.h` | Tiny printf/sprintf/snprintf implementation |
 | `linker.ld` | Linker script: RAM layout, sections, stacks, entry point |
 | `Makefile` | Cross-build, QEMU run/debug targets |
@@ -60,8 +68,7 @@ The linker script places the image in RAM starting at `0x40000000`:
 | --- | --- | --- |
 | `.boot` / `.text` / `.vectors` | `0x40000000` | Entry is `_boot`; vector table is 2 KiB aligned |
 | `.rodata`, `.data`, `.bss` | Follows text | `.bss` and `.sbss` are zeroed by `crt0.S` |
-| `.heap` | Follows bss | Reserved region; no heap allocator is currently used |
-| `.stack` | Follows heap | EL3/EL2/EL1/EL0 stacks; EL1 and EL0 default to 16 KiB each |
+| `.stack` | Follows bss | EL3/EL2/EL1/EL0 stacks with reserved guard bands below each stack; EL1 and EL0 default to 16 KiB each |
 | `_end` | End of image | |
 
 The image is linked statically (`-nostdlib -static -nostartfiles`) with entry
@@ -150,15 +157,23 @@ The scheduler keeps two singly linked queues of TCB pointers:
   equal priorities)
 - `g_blockedQueue` — sleeping tasks waiting for `wakeTimeMS`
 
+Task state is tracked in `TCB_t::state` (`READY`, `RUNNING`, `BLOCKED`,
+`SUSPENDED`, or `UNUSED` for a free TCB slot). Scheduler queue mutations are
+protected by `SchedLock()`/`SchedUnlock()`, which save and restore the DAIF
+IRQ-mask state and can be nested.
+
 Key behavior:
 
 - Higher numeric priority values run first.
 - `SchedulerInit()` creates `IdleTask` at priority 0.
-- `TaskCreate()` allocates a TCB from the static `g_tasks[16]` table and
-  initializes a 102-word context frame on the caller-provided stack.
+- `TaskCreate()` allocates a free TCB from the static `g_tasks[16]` table,
+  fills the caller-provided stack with `TASK_STACK_FILL_PATTERN`, and
+  initializes a 102-word context frame. The argument `pvParameters` is passed
+  to the task in `X0`.
 - `SchedulerStart()` pops the highest-priority ready task and starts it.
 - `RescheduleNow()` checks blocked-task wakeups, re-queues the running task
-  unless it is blocked, and selects the highest-priority ready task.
+  unless it is blocked, suspended, or deleted, checks task stack canaries, and
+  selects the highest-priority ready task.
 - `SchedYield()` executes `svc #0` for an immediate voluntary switch.
 - `SchedSleepUntil()` marks the current task blocked with an absolute millisecond
   wake time and yields.
@@ -166,10 +181,22 @@ Key behavior:
   ready queue and returns how many tasks were moved.
 - `timer_handler()` requests a reschedule every 100 ticks (time slicing) or
   whenever a blocked task becomes due.
+- `TaskDelete()`/`TaskDeleteSelf()`, `TaskSuspend()`, `TaskResume()`, and
+  `TaskSetPriority()` provide task lifecycle management. The idle task cannot
+  be deleted or suspended.
+- `TaskCheckStackOverflow()` checks the bottom-of-stack canary and saved stack
+  pointer; failures invoke `vApplicationStackOverflowHook()` (weak default
+  prints the task name and halts).
 - `SchedShow()` prints the current running, ready, and blocked tasks.
 
-A task that returns from its entry function has no cleanup handler; task
-entry points are expected to loop forever.
+A task that returns from its entry function branches to an internal exit trap
+that prints the task name and halts instead of returning to address zero.
+Task entry points should still loop forever.
+
+FP/SIMD context is saved lazily: `ullPortTaskHasFPUContext` starts at zero for
+each task, and a task must call `TaskUsesFPU()` (or
+`portTASK_USES_FLOATING_POINT()`) before executing FP/SIMD instructions. Context
+switches skip the 0x210-byte FPU frame area for tasks that never opt in.
 
 ---
 
@@ -199,19 +226,38 @@ priority (`0xF0`) and priority mask `0xFF`.
 
 ## Interrupt Controller
 
-`gic_v3.c` currently implements the GICv2 MMIO register layout used by QEMU's
-`virt` machine with `gic-version=2` (despite the `gic_v3` naming):
+The GIC implementation is selected at build time with `GIC_VERSION=2` (default)
+or `GIC_VERSION=3`. The common interface is declared in `gic.h`; the selected
+source (`gic_v2.c` or `gic_v3.c`) implements the same API.
+
+### GICv2 (`GIC_VERSION=2`)
+
+`gic_v2.c` uses the GICv2 MMIO register layout on QEMU `virt`:
 
 - Distributor base: `0x08000000`
 - CPU interface base: `0x08010000`
 - Timer PPI: IRQ 27 (`TIMER_IRQ` in `board.h`)
 
-`gic_v3_initialize()` disables the controller, clears pending and enables
-state, lowers all priorities, targets SPIs to CPU 0, enables the distributor
-and CPU interface, configures IRQ 27 level-triggered, sets its priority and
-target, and enables it.
+It disables the controller, clears pending/enable state, sets priorities,
+targets SPIs to CPU 0, configures the timer PPI level-sensitive, and enables
+the distributor and CPU interface. Interrupt acknowledgement reads `GICC_IAR`;
+completion writes `GICC_EOIR`.
 
-Interrupt acknowledgement reads `GICC_IAR`; completion writes `GICC_EOIR`.
+### GICv3 (`GIC_VERSION=3`)
+
+`gic_v3.c` uses the GICv3 QEMU `virt` layout:
+
+- Distributor base: `0x08000000`
+- Redistributor base: `0x080A0000` (stride `0x20000`, CPU0 frame)
+- Timer PPI: IRQ 27 in the redistributor SGI/PPI frame
+
+It enables distributor affinity routing (`GICD_CTLR.ARE_NS`) and Group 1
+non-secure interrupts, wakes the CPU0 redistributor via `GICR_WAKER`,
+configures the redistributor PPI priority/group/configuration/enable registers,
+and initializes the CPU interface through `ICC_SRE_EL1`, `ICC_PMR_EL1`,
+`ICC_BPR1_EL1`, and `ICC_IGRPEN1_EL1`. Acknowledgement reads `ICC_IAR1_EL1`
+and completion writes `ICC_EOIR1_EL1`.
+
 `IRQInterrupt()` in `exception.c` dispatches IRQ 27 to `timer_handler()`.
 
 ---
@@ -241,10 +287,17 @@ Requirements:
 - `make`
 - `qemu-system-aarch64`
 
-Build:
+Build (default GICv2):
 
 ```sh
 make
+```
+
+Build for GICv3:
+
+```sh
+make clean
+make GIC_VERSION=3
 ```
 
 This produces `build/kernel.elf` (statically linked) and `build/kernel.list`
@@ -256,12 +309,14 @@ Run in QEMU:
 make run
 ```
 
-Equivalent QEMU command:
+Equivalent QEMU command for the default GICv2 build:
 
 ```sh
-qemu-system-aarch64 -machine virt -cpu cortex-a53 -m 1G \
+qemu-system-aarch64 -machine virt,gic-version=2 -cpu cortex-a53 -m 1G \
   -serial stdio -nographic -nodefaults -kernel build/kernel.elf
 ```
+
+For a GICv3 build, use `-machine virt,gic-version=3`.
 
 Debug with GDB:
 
@@ -283,17 +338,19 @@ Test:
 make test
 ```
 
-`make test` builds the kernel, checks the ELF structure (static link, entry
+`make test` builds and tests both GIC configurations (`build/gic2/kernel.elf`
+and `build/gic3/kernel.elf`), checks each ELF structure (static link, entry
 point, required symbols, 2 KiB-aligned vector table), and runs a QEMU smoke
-test that verifies scheduler priority order and periodic task wakeups.
+test for GICv2 (`virt,gic-version=2`) and GICv3 (`virt,gic-version=3`) that
+verifies scheduler priority order and periodic task wakeups.
 
 CI/CD workflows live in `.github/workflows/`:
 
-- `ci.yml` builds and tests pushes and pull requests, then uploads the kernel
-  ELF and disassembly as build artifacts.
-- `release.yml` runs on `v*` tags, builds and tests the kernel, packages the
-  ELF/disassembly/source bundle with SHA-256 checksums, and creates a GitHub
-  release with the generated assets.
+- `ci.yml` builds and tests both GIC variants on pushes and pull requests,
+  then uploads the GICv2/GICv3 kernel ELFs and disassemblies as build artifacts.
+- `release.yml` runs on `v*` tags, builds and tests both GIC variants, packages
+  the ELF/disassembly/source bundle with SHA-256 checksums, and creates a
+  GitHub release with the generated assets.
 
 Create a release by pushing a version tag:
 
@@ -312,7 +369,13 @@ and `IdleTask` in ready-queue priority order.
 
 ### Tasks and critical sections (`task.h`)
 
-- `TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t code, StackType_t *stack, configSTACK_DEPTH_TYPE depth)`
+- `TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t code, void *pvParameters, StackType_t *stack, configSTACK_DEPTH_TYPE depth)`
+- `void TaskDelete(TaskHandle_t xTask)` / `void TaskDeleteSelf(void)`
+- `void TaskSuspend(TaskHandle_t xTask)` / `void TaskResume(TaskHandle_t xTask)`
+- `void TaskSetPriority(TaskHandle_t xTask, uint32_t prio)`
+- `void TaskCheckStackOverflow(TaskHandle_t xTask)`
+- `void TaskUsesFPU(void)`
+- `void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)`
 - `void EnterCritical(void)`
 - `void ExitCritical(void)`
 - `void RescheduleNow(void)`
@@ -338,17 +401,18 @@ and `IdleTask` in ready-queue priority order.
 - `uint64_t GetTicks(void)`
 - `uint64_t GetTimeMS(void)`
 
-### Interrupt controller (`gic_v3.h`)
+### Interrupt controller (`gic.h`, selected driver via `GIC_VERSION`)
 
-- `void gic_v3_initialize(void)`
-- `int gic_v3_find_pending_irq(irq_no *irqp)`
-- `void gic_v3_eoi(irq_no irq)`
+- `void gic_initialize(void)`
+- `int gic_find_pending_irq(irq_no *irqp)`
+- `void gic_eoi(irq_no irq)`
 - `void gicd_disable_int(irq_no irq)`
 - `void gicd_enable_int(irq_no irq)`
 - `void gicd_clear_pending(irq_no irq)`
 
 ### UART (`uart.h`)
 
+- `uint64_t uart_lock(void)` / `void uart_unlock(uint64_t state)`
 - `void uart_putc(const char c)`
 - `void uart_puts(const char *s)`
 - `void uart_puthex(uint64_t n)`
@@ -379,12 +443,13 @@ and `IdleTask` in ready-queue priority order.
 ## Current Limitations
 
 - Single-core only; secondary cores are parked.
-- Static task table and stacks only; no dynamic allocation APIs.
+- Static task table (16 TCB slots, including idle) and caller-supplied stacks
+  only; no dynamic allocation APIs.
 - No IPC primitives (queues, semaphores, mutexes, event groups, notifications).
-- No task delete/suspend/resume/priority-change APIs.
-- Task entry functions take no argument and must not return.
 - Timer tick rate is fixed at compile time (default 1000 Hz).
-- GIC driver is GICv2 MMIO only; GICv3 redistributor/ICC system-register
-  support is not implemented.
+- GIC support is selected at build time; only one driver (GICv2 or GICv3) is
+  linked into a given image.
 - MMU and caches remain disabled after boot.
 - Faults other than SVC yield are treated as fatal and halt the CPU.
+- UART output locking masks IRQs for the duration of a console write rather
+  than using a task-blocking mutex.
