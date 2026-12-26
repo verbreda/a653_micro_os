@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 #ifndef PORT_H
 #define PORT_H
 
@@ -5,6 +9,11 @@
  * INCLUDES
  * ========================================================================== */
 #include <stdint.h>
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
 
 /* ==========================================================================
  * VARIABLES
@@ -29,6 +38,10 @@ extern struct TCB_s *g_pRunningTask; /**< Currently running task control block. 
  *
  * Implemented in portASM.S. This function does not return.
  */
-void StartFirstTask(void) __attribute__((noreturn));
+void port_start_first_task(void) __attribute__((noreturn));
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* PORT_H */

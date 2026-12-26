@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /*
  * gic_v3.c - ARM GICv3 driver for a653_micro_os (QEMU virt layout)
  *
@@ -44,17 +48,17 @@ static inline void gic_mmio_write8(uintptr_t address, uint8_t value)
     *(volatile uint8_t *)address = value;
 }
 
-static uintptr_t gicv3_redistributor_base(void)
+static uintptr_t gic_v3_redistributor_base(void)
 {
     return (uintptr_t)(GICV3_GICR_BASE + (GICV3_CPU_INDEX * GICV3_GICR_STRIDE));
 }
 
-static uintptr_t gicv3_sgi_base(void)
+static uintptr_t gic_v3_sgi_base(void)
 {
-    return gicv3_redistributor_base() + GICV3_GICR_SGI_OFFSET;
+    return gic_v3_redistributor_base() + GICV3_GICR_SGI_OFFSET;
 }
 
-static void gicv3_distributor_wait_rwp(void)
+static void gic_v3_distributor_wait_rwp(void)
 {
     while (gic_mmio_read32((uintptr_t)GICV3_GICD_BASE + GICV3_GICD_CTLR_OFFSET) &
            GICV3_GICD_CTLR_RWP)
@@ -62,9 +66,9 @@ static void gicv3_distributor_wait_rwp(void)
     }
 }
 
-static void gicv3_wake_redistributor(void)
+static void gic_v3_wake_redistributor(void)
 {
-    uintptr_t waker = gicv3_redistributor_base() + GICV3_GICR_WAKER_OFFSET;
+    uintptr_t waker = gic_v3_redistributor_base() + GICV3_GICR_WAKER_OFFSET;
     uint32_t value = gic_mmio_read32(waker);
 
     value &= ~GICV3_GICR_WAKER_PROCESSOR_SLEEP;
@@ -75,7 +79,7 @@ static void gicv3_wake_redistributor(void)
     }
 }
 
-static void gicv3_cpu_interface_init(void)
+static void gic_v3_cpu_interface_init(void)
 {
     uint64_t sre;
 
@@ -90,7 +94,7 @@ static void gicv3_cpu_interface_init(void)
     __asm__ volatile("isb" ::: "memory");
 }
 
-static void gicv3_distributor_init(void)
+static void gic_v3_distributor_init(void)
 {
     uintptr_t gicd = (uintptr_t)GICV3_GICD_BASE;
     uint32_t ctlr = gic_mmio_read32(gicd + GICV3_GICD_CTLR_OFFSET);
@@ -99,24 +103,24 @@ static void gicv3_distributor_init(void)
     ctlr &= ~(GICV3_GICD_CTLR_ENABLE_GRP0 | GICV3_GICD_CTLR_ENABLE_GRP1NS |
               GICV3_GICD_CTLR_ENABLE_GRP1S);
     gic_mmio_write32(gicd + GICV3_GICD_CTLR_OFFSET, ctlr);
-    gicv3_distributor_wait_rwp();
+    gic_v3_distributor_wait_rwp();
 
     /* Enable affinity routing for non-secure accesses. */
     ctlr |= GICV3_GICD_CTLR_ARE_NS;
     gic_mmio_write32(gicd + GICV3_GICD_CTLR_OFFSET, ctlr);
-    gicv3_distributor_wait_rwp();
+    gic_v3_distributor_wait_rwp();
 
     /* Enable Group 1 non-secure interrupts. */
     ctlr |= GICV3_GICD_CTLR_ENABLE_GRP1NS;
     gic_mmio_write32(gicd + GICV3_GICD_CTLR_OFFSET, ctlr);
-    gicv3_distributor_wait_rwp();
+    gic_v3_distributor_wait_rwp();
 
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-static void gicv3_redistributor_init(void)
+static void gic_v3_redistributor_init(void)
 {
-    uintptr_t sgi = gicv3_sgi_base();
+    uintptr_t sgi = gic_v3_sgi_base();
     uint32_t cfg;
     uint32_t shift;
 
@@ -141,9 +145,9 @@ static void gicv3_redistributor_init(void)
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-static void gicv3_configure_ppi(irq_no irq, uint32_t enable, uint32_t clear_pending)
+static void gic_v3_configure_ppi(irq_no irq, uint32_t enable, uint32_t clear_pending)
 {
-    uintptr_t sgi = gicv3_sgi_base();
+    uintptr_t sgi = gic_v3_sgi_base();
     uint32_t mask = 1U << (uint32_t)irq;
 
     if (clear_pending)
@@ -163,10 +167,10 @@ static void gicv3_configure_ppi(irq_no irq, uint32_t enable, uint32_t clear_pend
 
 void gic_initialize(void)
 {
-    gicv3_distributor_init();
-    gicv3_wake_redistributor();
-    gicv3_redistributor_init();
-    gicv3_cpu_interface_init();
+    gic_v3_distributor_init();
+    gic_v3_wake_redistributor();
+    gic_v3_redistributor_init();
+    gic_v3_cpu_interface_init();
 
     __asm__ volatile("dsb sy" ::: "memory");
     __asm__ volatile("isb" ::: "memory");
@@ -195,7 +199,7 @@ void gic_eoi(irq_no irq)
     __asm__ volatile("isb" ::: "memory");
 }
 
-void gicd_disable_int(irq_no irq)
+void gic_disable_int(irq_no irq)
 {
     if (irq < 0)
     {
@@ -204,7 +208,7 @@ void gicd_disable_int(irq_no irq)
 
     if (irq < 32)
     {
-        gicv3_configure_ppi(irq, 0U, 0U);
+        gic_v3_configure_ppi(irq, 0U, 0U);
         return;
     }
 
@@ -215,7 +219,7 @@ void gicd_disable_int(irq_no irq)
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-void gicd_enable_int(irq_no irq)
+void gic_enable_int(irq_no irq)
 {
     if (irq < 0)
     {
@@ -224,7 +228,7 @@ void gicd_enable_int(irq_no irq)
 
     if (irq < 32)
     {
-        gicv3_configure_ppi(irq, 1U, 0U);
+        gic_v3_configure_ppi(irq, 1U, 0U);
         return;
     }
 
@@ -235,7 +239,7 @@ void gicd_enable_int(irq_no irq)
     __asm__ volatile("dsb sy" ::: "memory");
 }
 
-void gicd_clear_pending(irq_no irq)
+void gic_clear_pending(irq_no irq)
 {
     if (irq < 0)
     {
@@ -244,7 +248,7 @@ void gicd_clear_pending(irq_no irq)
 
     if (irq < 32)
     {
-        gicv3_configure_ppi(irq, 0U, 1U);
+        gic_v3_configure_ppi(irq, 0U, 1U);
         return;
     }
 

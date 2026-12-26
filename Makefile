@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+
 IMAGE := kernel.elf
 
 # MACHINES: virt, xlnx-zcu102, xilinx-zynq-a9, raspi3b

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+
 name: Release
 
 on:
@@ -46,6 +49,7 @@ jobs:
             build/gic2/kernel.list \
             build/gic3/kernel.elf \
             build/gic3/kernel.list \
+            LICENSE \
             README.md \
             TODO.md \
             Makefile \

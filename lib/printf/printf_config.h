@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 #ifndef PRINTF_CONFIG_H
 #define PRINTF_CONFIG_H
 

@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /* ==========================================================================
  * INCLUDES
  * ========================================================================== */
@@ -12,15 +16,16 @@
 /* ==========================================================================
  * DEFINITIONS
  * ========================================================================== */
-static void PanicWithExceptionInfo(const char *name)
+static void exception_panic_with_info(const char *name)
 {
-    panic("%s: ESR_EL1=0x%llx ELR_EL1=0x%llx FAR_EL1=0x%llx SPSR_EL1=0x%llx task=%s", name,
-          (unsigned long long)raw_read_esr_el1(), (unsigned long long)raw_read_elr_el1(),
-          (unsigned long long)raw_read_far_el1(), (unsigned long long)raw_read_spsr_el1(),
-          SchedulerCurrentTaskName());
+    panic_fatal("%s: ESR_EL1=0x%llx ELR_EL1=0x%llx FAR_EL1=0x%llx SPSR_EL1=0x%llx task=%s", name,
+                (unsigned long long)aarch64_get_esr_el1(),
+                (unsigned long long)aarch64_get_elr_el1(),
+                (unsigned long long)aarch64_get_far_el1(),
+                (unsigned long long)aarch64_get_spsr_el1(), sched_current_task_name());
 }
 
-void IRQInterrupt(void)
+void exception_irq(void)
 {
     irq_no irq;
     int rc = gic_find_pending_irq(&irq);
@@ -37,17 +42,17 @@ void IRQInterrupt(void)
     }
 }
 
-void FIQInterrupt(void)
+void exception_fiq(void)
 {
-    PanicWithExceptionInfo("FIQ exception");
+    exception_panic_with_info("FIQ exception");
 }
 
-void SynchronousInterrupt(void)
+void exception_synchronous(void)
 {
-    PanicWithExceptionInfo("Synchronous exception");
+    exception_panic_with_info("Synchronous exception");
 }
 
-void SErrorInterrupt(void)
+void exception_serror(void)
 {
-    PanicWithExceptionInfo("SError exception");
+    exception_panic_with_info("SError exception");
 }

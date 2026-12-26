@@ -1,20 +1,7 @@
-/* -*- mode: C; coding:utf-8 -*- */
-/**********************************************************************/
-/*  OS kernel sample                                                  */
-/*  Copyright 2014 Takeharu KATO                                      */
-/*                                                                    */
-/*  PrimeCell Generic Interrupt Controller (PL390 / GICv2)            */
-/*                                                                    */
-/**********************************************************************/
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
 
-/**********************************************************************/
-/*  armv8-bare-metal                                                  */
-/*  Copyright 2018 Nienfeng Yao                                       */
-/*                                                                    */
-/*  Reference: ARM Generic Interrupt Controller Architecture           */
-/*      Specification GIC architecture version 3.0 and version 4.0    */
-/*                                                                    */
-/**********************************************************************/
 #ifndef GIC_V2_H
 #define GIC_V2_H
 

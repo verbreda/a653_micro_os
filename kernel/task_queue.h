@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 #ifndef TASK_QUEUE_H
 #define TASK_QUEUE_H
 
@@ -5,6 +9,11 @@
  * INCLUDES
  * ========================================================================== */
 #include "task.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
 
 /* ==========================================================================
  * TYPES
@@ -24,7 +33,7 @@ typedef struct TCBQueue_s
  * @brief Initialize an empty task queue.
  * @param pQueue Queue to initialize.
  */
-void TaskQueueInit(TCBQueue_t *pQueue);
+void task_queue_init(TCBQueue_t *pQueue);
 
 /**
  * @brief Insert a task into a queue ordered by descending priority.
@@ -33,20 +42,24 @@ void TaskQueueInit(TCBQueue_t *pQueue);
  * @param pQueue Queue to modify.
  * @param pTask Task to insert.
  */
-void TaskQueueAdd(TCBQueue_t *pQueue, struct TCB_s *pTask);
+void task_queue_add(TCBQueue_t *pQueue, struct TCB_s *pTask);
 
 /**
  * @brief Remove a task from a queue if present.
  * @param pQueue Queue to modify.
  * @param pTask Task to remove.
  */
-void TaskQueueRemove(TCBQueue_t *pQueue, struct TCB_s *pTask);
+void task_queue_remove(TCBQueue_t *pQueue, struct TCB_s *pTask);
 
 /**
  * @brief Remove and return the highest-priority task from a queue.
  * @param pQueue Queue to pop from.
  * @return Removed task, or NULL if the queue is empty.
  */
-struct TCB_s *TaskQueuePopHead(TCBQueue_t *pQueue);
+struct TCB_s *task_queue_pop_head(TCBQueue_t *pQueue);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* TASK_QUEUE_H */

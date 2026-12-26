@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /* ==========================================================================
  * INCLUDES
  * ========================================================================== */
@@ -42,7 +46,7 @@ static StackType_t idleTaskStack[CONFIG_IDLE_STACK_WORDS];
 /* ==========================================================================
  * DEFINITIONS
  * ========================================================================== */
-static void SchedIdleTask(void *pvParameters)
+static void sched_idle_task(void *pvParameters)
 {
     (void)pvParameters;
 
@@ -53,7 +57,7 @@ static void SchedIdleTask(void *pvParameters)
     }
 }
 
-uint64_t SchedLock(void)
+uint64_t sched_lock(void)
 {
     uint64_t daif;
     __asm__ volatile("mrs %0, daif" : "=r"(daif)::"memory");
@@ -61,7 +65,7 @@ uint64_t SchedLock(void)
     return daif;
 }
 
-void SchedUnlock(uint64_t state)
+void sched_unlock(uint64_t state)
 {
     if ((state & (1ULL << 7)) == 0ULL)
     {
@@ -69,47 +73,47 @@ void SchedUnlock(uint64_t state)
     }
 }
 
-int SchedulerInit(void)
+int sched_init(void)
 {
-    uint64_t lockState = SchedLock();
+    uint64_t lockState = sched_lock();
 
     if (g_schedulerState != SCHEDULER_STATE_UNINITIALIZED)
     {
-        SchedUnlock(lockState);
+        sched_unlock(lockState);
         return -1;
     }
 
     g_pRunningTask = NULL;
-    TaskQueueInit(&g_readyQueue);
-    TaskQueueInit(&g_blockedQueue);
+    task_queue_init(&g_readyQueue);
+    task_queue_init(&g_blockedQueue);
     g_idleTask = NULL;
     ullPortYieldRequired = 0;
     g_schedulerState = SCHEDULER_STATE_INITIALIZED;
 
     g_idleTask =
-        TaskCreate("IdleTask", 0, SchedIdleTask, NULL, idleTaskStack, CONFIG_IDLE_STACK_WORDS);
+        task_create("IdleTask", 0, sched_idle_task, NULL, idleTaskStack, CONFIG_IDLE_STACK_WORDS);
     if (g_idleTask == NULL)
     {
         g_schedulerState = SCHEDULER_STATE_UNINITIALIZED;
-        SchedUnlock(lockState);
+        sched_unlock(lockState);
         return -1;
     }
 
-    SchedUnlock(lockState);
+    sched_unlock(lockState);
     return 0;
 }
 
-bool SchedulerIsInitialized(void)
+bool sched_is_initialized(void)
 {
     return g_schedulerState != SCHEDULER_STATE_UNINITIALIZED;
 }
 
-bool SchedulerIsIdleTask(TaskHandle_t xTask)
+bool sched_is_idle_task(TaskHandle_t xTask)
 {
     return (g_idleTask != NULL) && (xTask == g_idleTask);
 }
 
-const char *SchedulerCurrentTaskName(void)
+const char *sched_current_task_name(void)
 {
     if (g_pRunningTask == NULL)
     {
@@ -118,24 +122,24 @@ const char *SchedulerCurrentTaskName(void)
     return g_pRunningTask->pcTaskName;
 }
 
-static void SchedRemoveFromQueues(struct TCB_s *pTask)
+static void sched_remove_from_queues(struct TCB_s *pTask)
 {
-    TaskQueueRemove(&g_readyQueue, pTask);
-    TaskQueueRemove(&g_blockedQueue, pTask);
+    task_queue_remove(&g_readyQueue, pTask);
+    task_queue_remove(&g_blockedQueue, pTask);
 }
 
-bool SchedulerAddTask(struct TCB_s *pTask)
+bool sched_add_task(struct TCB_s *pTask)
 {
     if (pTask == NULL)
     {
         return false;
     }
 
-    uint64_t lockState = SchedLock();
+    uint64_t lockState = sched_lock();
 
     pTask->pNext = NULL;
     pTask->state = TASK_STATE_READY;
-    TaskQueueAdd(&g_readyQueue, pTask);
+    task_queue_add(&g_readyQueue, pTask);
 
     /* If the scheduler is already running, a new higher-priority task
      * should preempt the current one at the next opportunity. */
@@ -143,26 +147,26 @@ bool SchedulerAddTask(struct TCB_s *pTask)
                      (pTask->priority > g_pRunningTask->priority);
     if (needYield)
     {
-        RescheduleRequest();
+        sched_reschedule_request();
     }
 
-    SchedUnlock(lockState);
+    sched_unlock(lockState);
     return needYield;
 }
 
-bool SchedulerPriorityChanged(struct TCB_s *pTask)
+bool sched_priority_changed(struct TCB_s *pTask)
 {
     if (pTask == NULL)
     {
         return false;
     }
 
-    uint64_t lockState = SchedLock();
+    uint64_t lockState = sched_lock();
 
     if (pTask->state == TASK_STATE_READY)
     {
-        TaskQueueRemove(&g_readyQueue, pTask);
-        TaskQueueAdd(&g_readyQueue, pTask);
+        task_queue_remove(&g_readyQueue, pTask);
+        task_queue_add(&g_readyQueue, pTask);
     }
 
     bool needYield = (g_schedulerState == SCHEDULER_STATE_RUNNING) && (g_pRunningTask != NULL) &&
@@ -171,60 +175,61 @@ bool SchedulerPriorityChanged(struct TCB_s *pTask)
                      (g_readyQueue.pHead->priority > g_pRunningTask->priority);
     if (needYield)
     {
-        RescheduleRequest();
+        sched_reschedule_request();
     }
 
-    SchedUnlock(lockState);
+    sched_unlock(lockState);
     return needYield;
 }
 
-void SchedulerRemoveTask(struct TCB_s *pTask)
+void sched_remove_task(struct TCB_s *pTask)
 {
     if (pTask == NULL)
     {
         return;
     }
 
-    uint64_t lockState = SchedLock();
-    SchedRemoveFromQueues(pTask);
-    SchedUnlock(lockState);
+    uint64_t lockState = sched_lock();
+    sched_remove_from_queues(pTask);
+    sched_unlock(lockState);
 }
 
-void SchedulerStart(void)
+void sched_start(void)
 {
     KERNEL_ASSERT(g_schedulerState == SCHEDULER_STATE_INITIALIZED,
-                  "SchedulerStart requires SchedulerInit");
+                  "sched_start requires sched_init");
 
-    uint64_t lockState = SchedLock();
+    uint64_t lockState = sched_lock();
 
-    g_pRunningTask = TaskQueuePopHead(&g_readyQueue);
+    g_pRunningTask = task_queue_pop_head(&g_readyQueue);
     if (g_pRunningTask != NULL)
     {
         g_pRunningTask->state = TASK_STATE_RUNNING;
         g_schedulerState = SCHEDULER_STATE_RUNNING;
     }
 
-    SchedUnlock(lockState);
+    sched_unlock(lockState);
 
     if (g_pRunningTask == NULL)
     {
-        panic("no runnable tasks");
+        panic_fatal("no runnable tasks");
     }
 
-    StartFirstTask();
+    port_start_first_task();
 }
 
-void RescheduleRequest(void)
+void sched_reschedule_request(void)
 {
-    KERNEL_ASSERT(SchedulerIsInitialized(), "RescheduleRequest before SchedulerInit");
+    KERNEL_ASSERT(sched_is_initialized(), "sched_reschedule_request before sched_init");
     ullPortYieldRequired = 1;
 }
 
-void SchedYield(void)
+void sched_yield(void)
 {
-    KERNEL_ASSERT(g_schedulerState == SCHEDULER_STATE_RUNNING, "SchedYield before scheduler start");
-    KERNEL_ASSERT(ullPortInterruptNesting == 0ULL, "SchedYield called from interrupt context");
-    KERNEL_ASSERT(ullCriticalNesting == 0ULL, "SchedYield called inside critical section");
+    KERNEL_ASSERT(g_schedulerState == SCHEDULER_STATE_RUNNING,
+                  "sched_yield before scheduler start");
+    KERNEL_ASSERT(ullPortInterruptNesting == 0ULL, "sched_yield called from interrupt context");
+    KERNEL_ASSERT(ullCriticalNesting == 0ULL, "sched_yield called inside critical section");
 
     /*
      * SVC #0 is a synchronous exception handled by SWIInterruptHandler
@@ -236,11 +241,11 @@ void SchedYield(void)
 
 /* Move any blocked tasks whose wake-up time has elapsed to the ready queue.
  * Returns the number of tasks moved. */
-int SchedCheckBlockedTasks(void)
+int sched_check_blocked_tasks(void)
 {
-    uint64_t lockState = SchedLock();
+    uint64_t lockState = sched_lock();
     int moved = 0;
-    uint64_t now = GetTicks();
+    uint64_t now = timer_get_ticks();
     struct TCB_s *pT = g_blockedQueue.pHead;
 
     while (pT != NULL)
@@ -249,63 +254,63 @@ int SchedCheckBlockedTasks(void)
 
         if (now >= pT->wakeTimeTicks)
         {
-            TaskQueueRemove(&g_blockedQueue, pT);
+            task_queue_remove(&g_blockedQueue, pT);
             pT->state = TASK_STATE_READY;
             pT->wakeTimeTicks = 0;
-            TaskQueueAdd(&g_readyQueue, pT);
+            task_queue_add(&g_readyQueue, pT);
             moved++;
         }
 
         pT = pNext;
     }
 
-    SchedUnlock(lockState);
+    sched_unlock(lockState);
     return moved;
 }
 
-void RescheduleNow(void)
+void sched_reschedule_now(void)
 {
-    uint64_t lockState = SchedLock();
-    uint64_t now = GetTicks();
+    uint64_t lockState = sched_lock();
+    uint64_t now = timer_get_ticks();
 
-    SchedCheckBlockedTasks();
+    sched_check_blocked_tasks();
 
     struct TCB_s *pPreviousRunningTask = g_pRunningTask;
 
     if (pPreviousRunningTask == NULL)
     {
-        g_pRunningTask = TaskQueuePopHead(&g_readyQueue);
+        g_pRunningTask = task_queue_pop_head(&g_readyQueue);
         if (g_pRunningTask != NULL)
         {
             g_pRunningTask->state = TASK_STATE_RUNNING;
         }
-        SchedUnlock(lockState);
+        sched_unlock(lockState);
         return;
     }
 
     if (pPreviousRunningTask->state == TASK_STATE_RUNNING)
     {
-        TaskCheckStackOverflow(pPreviousRunningTask);
+        task_check_stack_overflow(pPreviousRunningTask);
         pPreviousRunningTask->state = TASK_STATE_READY;
-        TaskQueueAdd(&g_readyQueue, pPreviousRunningTask);
+        task_queue_add(&g_readyQueue, pPreviousRunningTask);
     }
     else if (pPreviousRunningTask->state == TASK_STATE_BLOCKED)
     {
-        TaskCheckStackOverflow(pPreviousRunningTask);
+        task_check_stack_overflow(pPreviousRunningTask);
         if (pPreviousRunningTask->wakeTimeTicks > now)
         {
-            TaskQueueAdd(&g_blockedQueue, pPreviousRunningTask);
+            task_queue_add(&g_blockedQueue, pPreviousRunningTask);
         }
         else
         {
             pPreviousRunningTask->state = TASK_STATE_READY;
             pPreviousRunningTask->wakeTimeTicks = 0;
-            TaskQueueAdd(&g_readyQueue, pPreviousRunningTask);
+            task_queue_add(&g_readyQueue, pPreviousRunningTask);
         }
     }
     /* Deleted or suspended current tasks are not re-queued. */
 
-    struct TCB_s *pNextRunningTask = TaskQueuePopHead(&g_readyQueue);
+    struct TCB_s *pNextRunningTask = task_queue_pop_head(&g_readyQueue);
     if (pNextRunningTask == NULL)
     {
         /* Should not happen because the idle task is always runnable, but
@@ -313,21 +318,21 @@ void RescheduleNow(void)
          * pointer if it was requeued. */
         if (pPreviousRunningTask->state == TASK_STATE_READY)
         {
-            TaskQueueRemove(&g_readyQueue, pPreviousRunningTask);
+            task_queue_remove(&g_readyQueue, pPreviousRunningTask);
             pPreviousRunningTask->state = TASK_STATE_RUNNING;
         }
-        SchedUnlock(lockState);
+        sched_unlock(lockState);
         return;
     }
 
-    TaskCheckStackOverflow(pNextRunningTask);
+    task_check_stack_overflow(pNextRunningTask);
     pNextRunningTask->state = TASK_STATE_RUNNING;
     g_pRunningTask = pNextRunningTask;
 
-    SchedUnlock(lockState);
+    sched_unlock(lockState);
 }
 
-void SchedShow(void)
+void sched_show(void)
 {
     uint64_t uartState = uart_lock();
 
@@ -357,9 +362,9 @@ void SchedShow(void)
     uart_unlock(uartState);
 }
 
-void SchedSleepUntilTicks(uint64_t wakeTimeTicks)
+void sched_sleep_until_ticks(uint64_t wakeTimeTicks)
 {
-    KERNEL_ASSERT(SchedulerIsInitialized(), "SchedSleepUntilTicks before SchedulerInit");
+    KERNEL_ASSERT(sched_is_initialized(), "sched_sleep_until_ticks before sched_init");
     KERNEL_ASSERT(ullPortInterruptNesting == 0ULL, "blocking from interrupt context");
     KERNEL_ASSERT(ullCriticalNesting == 0ULL, "blocking inside critical section");
 
@@ -368,24 +373,24 @@ void SchedSleepUntilTicks(uint64_t wakeTimeTicks)
         return;
     }
 
-    uint64_t lockState = SchedLock();
+    uint64_t lockState = sched_lock();
 
-    if (wakeTimeTicks <= GetTicks())
+    if (wakeTimeTicks <= timer_get_ticks())
     {
-        SchedUnlock(lockState);
+        sched_unlock(lockState);
         return;
     }
 
     g_pRunningTask->wakeTimeTicks = wakeTimeTicks;
     g_pRunningTask->state = TASK_STATE_BLOCKED;
 
-    SchedUnlock(lockState);
+    sched_unlock(lockState);
 
-    SchedYield();
+    sched_yield();
 }
 
-void SchedSleepUntil(uint64_t wakeTimeMS)
+void sched_sleep_until(uint64_t wakeTimeMS)
 {
     uint64_t wakeTimeTicks = (wakeTimeMS * (uint64_t)CONFIG_TICK_RATE_HZ) / (uint64_t)1000;
-    SchedSleepUntilTicks(wakeTimeTicks);
+    sched_sleep_until_ticks(wakeTimeTicks);
 }

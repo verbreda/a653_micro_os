@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 ## a653_micro_os
 
 - [Home](Home)

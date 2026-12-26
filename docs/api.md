@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 # Public API and Lifecycle Reference
 
 This document describes the public kernel APIs, internal interfaces shared
@@ -20,166 +25,166 @@ prototypes in the project headers include Doxygen-style documentation comments.
 ## Startup and lifecycle rules
 
 1. `platform_init()`
-2. `SchedulerInit()` — returns `0` on success, `-1` on duplicate init or idle
+2. `sched_init()` — returns `0` on success, `-1` on duplicate init or idle
    task failure.
-3. `TaskCreate(...)` for application tasks.
-4. `TimerStart()`
-5. `SchedulerStart()` — does not return.
+3. `task_create(...)` for application tasks.
+4. `timer_start()`
+5. `sched_start()` — does not return.
 
 Additional rules:
 
-- `TaskCreate()` returns `NULL` before `SchedulerInit()`, on invalid arguments,
+- `task_create()` returns `NULL` before `sched_init()`, on invalid arguments,
   or when all `CONFIG_MAX_TASKS` slots are occupied.
 - The caller owns task stack memory; the kernel stores the pointer only.
-- `TaskDelete(NULL)` / `TaskDeleteSelf()` delete the running task and never
+- `task_delete(NULL)` / `task_delete_self()` delete the running task and never
   return.
-- `TaskSuspend(NULL)` suspends the running task; `TaskResume()` re-queues a
+- `task_suspend(NULL)` suspends the running task; `task_resume()` re-queues a
   suspended task and may yield if it should preempt.
 - The idle task cannot be deleted or suspended.
-- `EnterCritical()`/`ExitCritical()` nest; blocking or yielding while
+- `task_enter_critical()`/`task_exit_critical()` nest; blocking or yielding while
   `ullCriticalNesting` is non-zero triggers an assertion failure.
-- `SchedLock()`/`SchedUnlock()` may be nested; pass back the exact value
-  returned by `SchedLock()`.
+- `sched_lock()`/`sched_unlock()` may be nested; pass back the exact value
+  returned by `sched_lock()`.
 
 ## Task API (`include/task.h`)
 
-### `TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t pxTaskCode, void *pvParameters, StackType_t *const puxStackBuffer, const configSTACK_DEPTH_TYPE uxStackDepth)`
+### `TaskHandle_t task_create(const char *name, uint32_t prio, TaskFunction_t pxTaskCode, void *pvParameters, StackType_t *const puxStackBuffer, const configSTACK_DEPTH_TYPE uxStackDepth)`
 
 Create a statically allocated task and add it to the ready queue. The caller
 owns the stack buffer, which is filled with `TASK_STACK_FILL_PATTERN` and
-checked for overflow. Returns `NULL` before `SchedulerInit()`, for invalid
+checked for overflow. Returns `NULL` before `sched_init()`, for invalid
 arguments, or when no TCB slot is free.
 
-### `void TaskDelete(TaskHandle_t xTask)`
+### `void task_delete(TaskHandle_t xTask)`
 
 Delete a task and free its TCB slot. Passing `NULL` deletes the current task
 and never returns. The idle task cannot be deleted.
 
-### `void TaskDeleteSelf(void)`
+### `void task_delete_self(void)`
 
-Delete the currently running task; equivalent to `TaskDelete(NULL)`. Never
+Delete the currently running task; equivalent to `task_delete(NULL)`. Never
 returns.
 
-### `void TaskSuspend(TaskHandle_t xTask)`
+### `void task_suspend(TaskHandle_t xTask)`
 
 Suspend a task until resumed. Passing `NULL` suspends the current task and
 switches away. The idle task cannot be suspended.
 
-### `void TaskResume(TaskHandle_t xTask)`
+### `void task_resume(TaskHandle_t xTask)`
 
 Re-queue a suspended task. Resuming a task with higher priority than the
 running task requests a reschedule and may yield.
 
-### `void TaskSetPriority(TaskHandle_t xTask, uint32_t prio)`
+### `void task_set_priority(TaskHandle_t xTask, uint32_t prio)`
 
 Change a task priority. Ready tasks are reinserted in priority order and a
 reschedule is requested if needed.
 
-### `void TaskCheckStackOverflow(TaskHandle_t xTask)`
+### `void task_check_stack_overflow(TaskHandle_t xTask)`
 
 Check a task's bottom-of-stack canary and saved stack pointer, invoking
-`vApplicationStackOverflowHook()` if overwritten or out of bounds.
+`task_stack_overflow_hook()` if overwritten or out of bounds.
 
-### `void TaskUsesFPU(void)`
+### `void task_uses_fpu(void)`
 
 Mark the current task as using FP/SIMD registers so context switches preserve
 `Q0-Q31`, `FPCR`, and `FPSR`.
 
-### `void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)`
+### `void task_stack_overflow_hook(TaskHandle_t xTask, char *pcTaskName)`
 
 Weak stack-overflow hook. The default implementation reports the task name
-through `panic()` and halts.
+through `panic_fatal()` and halts.
 
-### `void EnterCritical(void)`
+### `void task_enter_critical(void)`
 
 Mask IRQs and increment critical-section nesting. Asserts if called with IRQs
 already masked or from an interrupt handler.
 
-### `void ExitCritical(void)`
+### `void task_exit_critical(void)`
 
 Decrement critical-section nesting and unmask IRQs when it reaches zero.
 Asserts on underflow.
 
 ## Scheduler API (`include/sched.h`)
 
-### `int SchedulerInit(void)`
+### `int sched_init(void)`
 
 Initialize queues and create the idle task. Returns `0` on success and `-1` for
 duplicate initialization or idle-task creation failure.
 
-### `bool SchedulerIsInitialized(void)`
+### `bool sched_is_initialized(void)`
 
-Return true after `SchedulerInit()` succeeds.
+Return true after `sched_init()` succeeds.
 
-### `const char *SchedulerCurrentTaskName(void)`
+### `const char *sched_current_task_name(void)`
 
 Return the current running task name, or `"(none)"` before the scheduler
 starts.
 
-### `void SchedulerStart(void) __attribute__((noreturn))`
+### `void sched_start(void) __attribute__((noreturn))`
 
 Select the highest-priority ready task and start it. Does not return.
 
-### `void RescheduleRequest(void)`
+### `void sched_reschedule_request(void)`
 
 Set the pending-reschedule flag for the next scheduling point. Safe to call
 from an ISR after initialization.
 
-### `void RescheduleNow(void)`
+### `void sched_reschedule_now(void)`
 
 Re-evaluate blocked wakeups and select the next task. Must be called with
 interrupts masked from the context-switch path.
 
-### `void SchedYield(void)`
+### `void sched_yield(void)`
 
 Voluntarily yield the CPU using `svc #0`. Asserts if called before the
 scheduler starts, from an ISR, or inside a critical section.
 
-### `int SchedCheckBlockedTasks(void)`
+### `int sched_check_blocked_tasks(void)`
 
 Move blocked tasks with `now >= wakeTimeTicks` to the ready queue and return
 the number moved.
 
-### `void SchedShow(void)`
+### `void sched_show(void)`
 
 Print the running, ready, and blocked task lists to the console.
 
-### `void SchedSleepUntilTicks(uint64_t wakeTimeTicks)`
+### `void sched_sleep_until_ticks(uint64_t wakeTimeTicks)`
 
 Block the current task until the absolute tick deadline. Asserts if called
 from an ISR, inside a critical section, or before initialization.
 
-### `void SchedSleepUntil(uint64_t wakeTimeMS)`
+### `void sched_sleep_until(uint64_t wakeTimeMS)`
 
 Convert an absolute millisecond deadline to ticks and call
-`SchedSleepUntilTicks()`.
+`sched_sleep_until_ticks()`.
 
-### `uint64_t SchedLock(void)`
+### `uint64_t sched_lock(void)`
 
 Save the DAIF state, mask IRQs, and return the previous DAIF value for
-`SchedUnlock()`.
+`sched_unlock()`.
 
-### `void SchedUnlock(uint64_t state)`
+### `void sched_unlock(uint64_t state)`
 
-Restore IRQ masking to the state captured by `SchedLock()`.
+Restore IRQ masking to the state captured by `sched_lock()`.
 
 ## Timer API (`include/timer.h`)
 
-### `void TimerStart(void)`
+### `void timer_start(void)`
 
 Start the architected virtual timer for `CONFIG_TICK_RATE_HZ`. Requires
 `platform_init()` to have initialized the GIC and leaves CPU IRQs masked.
 
-### `void TickSetCallback(TickHandler_t callback)`
+### `void timer_set_tick_callback(TickHandler_t callback)`
 
 Register a callback invoked on every timer tick, or `NULL` to disable.
 Callbacks execute in timer-IRQ context and must be ISR-safe.
 
-### `void sleep(uint32_t s)`
+### `void timer_sleep(uint32_t s)`
 
 Block the current task for the requested number of seconds.
 
-### `void msleep(uint32_t ms)`
+### `void timer_msleep(uint32_t ms)`
 
 Block the current task for the requested number of milliseconds, rounding
 sub-tick positive delays up to one tick.
@@ -190,11 +195,11 @@ Handle a timer interrupt tick: clamp missed deadlines, update the tick count,
 invoke the callback, check blocked tasks, request rescheduling, and program the
 next compare value.
 
-### `uint64_t GetTicks(void)`
+### `uint64_t timer_get_ticks(void)`
 
 Return the elapsed tick count since timer startup.
 
-### `uint64_t GetTimeMS(void)`
+### `uint64_t timer_get_time_ms(void)`
 
 Return elapsed time in milliseconds derived from the tick count.
 
@@ -205,17 +210,17 @@ Return elapsed time in milliseconds derived from the tick count.
 Initialize board-specific hardware needed before kernel startup. For QEMU
 `virt`, this calls `gic_initialize()`.
 
-### `void halt(void) __attribute__((noreturn))` (`kernel/panic.h`)
+### `void panic_halt(void) __attribute__((noreturn))` (`kernel/panic.h`)
 
 Stop execution permanently in a WFI loop.
 
-### `void panic(const char *format, ...) __attribute__((noreturn, format(printf, 1, 2)))` (`kernel/panic.h`)
+### `void panic_fatal(const char *format, ...) __attribute__((noreturn, format(printf, 1, 2)))` (`kernel/panic.h`)
 
-Mask interrupts, print a formatted diagnostic, and call `halt()`.
+Mask interrupts, print a formatted diagnostic, and call `panic_halt()`.
 
 ### `KERNEL_ASSERT(condition, message)` (`kernel/panic.h`)
 
-Macro that invokes `panic()` when `condition` is false and assertions are
+Macro that invokes `panic_fatal()` when `condition` is false and assertions are
 enabled; otherwise expands to a no-op.
 
 ## Interrupt controller API (`drivers/gic.h`)
@@ -236,15 +241,15 @@ Acknowledge the next pending IRQ and write its ID to `*irqp`. Returns
 
 Signal end of interrupt for the acknowledged IRQ ID.
 
-### `void gicd_disable_int(irq_no irq)`
+### `void gic_disable_int(irq_no irq)`
 
 Disable the specified interrupt in the distributor or redistributor.
 
-### `void gicd_enable_int(irq_no irq)`
+### `void gic_enable_int(irq_no irq)`
 
 Enable the specified interrupt in the distributor or redistributor.
 
-### `void gicd_clear_pending(irq_no irq)`
+### `void gic_clear_pending(irq_no irq)`
 
 Clear the pending state of the specified interrupt.
 
@@ -280,37 +285,37 @@ Transmit a null-terminated string.
 
 ## Exception handlers (`arch/aarch64/exception.h`)
 
-### `void IRQInterrupt(void)`
+### `void exception_irq(void)`
 
 Acknowledge and dispatch a pending IRQ, then complete it with EOI.
 
-### `void FIQInterrupt(void)`
+### `void exception_fiq(void)`
 
-Fatal FIQ handler; reports exception registers through `panic()`.
+Fatal FIQ handler; reports exception registers through `panic_fatal()`.
 
-### `void SynchronousInterrupt(void)`
+### `void exception_synchronous(void)`
 
 Fatal synchronous exception handler; reports exception registers through
-`panic()`.
+`panic_fatal()`.
 
-### `void SErrorInterrupt(void)`
+### `void exception_serror(void)`
 
-Fatal SError handler; reports exception registers through `panic()`.
+Fatal SError handler; reports exception registers through `panic_fatal()`.
 
 ## AArch64 register accessors (`arch/aarch64/aarch64.h`)
 
-- `uint32_t raw_read_cntv_ctl(void)` — read `CNTV_CTL_EL0`.
-- `void disable_cntv(void)` — disable the virtual timer.
-- `void enable_cntv(void)` — enable the virtual timer.
-- `uint32_t raw_read_cntfrq_el0(void)` — read the counter frequency.
-- `void raw_write_cntfrq_el0(uint32_t cntfrq_el0)` — write the counter frequency.
-- `uint64_t raw_read_cntvct_el0(void)` — read the virtual counter value.
-- `uint64_t raw_read_cntv_cval_el0(void)` — read the timer compare value.
-- `void raw_write_cntv_cval_el0(uint64_t cntv_cval_el0)` — write the timer compare value.
-- `uint64_t raw_read_esr_el1(void)` — read the exception syndrome register.
-- `uint64_t raw_read_elr_el1(void)` — read the exception link register.
-- `uint64_t raw_read_far_el1(void)` — read the fault address register.
-- `uint64_t raw_read_spsr_el1(void)` — read the saved program status register.
+- `uint32_t aarch64_get_cntv_ctl(void)` — read `CNTV_CTL_EL0`.
+- `void aarch64_disable_cntv(void)` — disable the virtual timer.
+- `void aarch64_enable_cntv(void)` — enable the virtual timer.
+- `uint32_t aarch64_get_cntfrq_el0(void)` — read the counter frequency.
+- `void aarch64_set_cntfrq_el0(uint32_t cntfrq_el0)` — write the counter frequency.
+- `uint64_t aarch64_get_cntvct_el0(void)` — read the virtual counter value.
+- `uint64_t aarch64_get_cntv_cval_el0(void)` — read the timer compare value.
+- `void aarch64_set_cntv_cval_el0(uint64_t cntv_cval_el0)` — write the timer compare value.
+- `uint64_t aarch64_get_esr_el1(void)` — read the exception syndrome register.
+- `uint64_t aarch64_get_elr_el1(void)` — read the exception link register.
+- `uint64_t aarch64_get_far_el1(void)` — read the fault address register.
+- `uint64_t aarch64_get_spsr_el1(void)` — read the saved program status register.
 
 ## Formatted output (`lib/printf/printf.h`)
 
@@ -329,28 +334,28 @@ form the contract between `sched.c`, `tasks.c`, and assembly.
 
 ### `kernel/sched_internal.h`
 
-- `bool SchedulerAddTask(struct TCB_s *pTask)` — add a task to the ready queue
+- `bool sched_add_task(struct TCB_s *pTask)` — add a task to the ready queue
   and return true if it preempts the running task.
-- `bool SchedulerPriorityChanged(struct TCB_s *pTask)` — reorder a ready task
+- `bool sched_priority_changed(struct TCB_s *pTask)` — reorder a ready task
   after a priority change and return true if preemption is required.
-- `void SchedulerRemoveTask(struct TCB_s *pTask)` — remove a task from the
+- `void sched_remove_task(struct TCB_s *pTask)` — remove a task from the
   ready and blocked queues.
-- `bool SchedulerIsIdleTask(TaskHandle_t xTask)` — test whether a handle is the
+- `bool sched_is_idle_task(TaskHandle_t xTask)` — test whether a handle is the
   idle task.
 
 ### `kernel/task_queue.h`
 
-- `void TaskQueueInit(TCBQueue_t *pQueue)` — initialize an empty queue.
-- `void TaskQueueAdd(TCBQueue_t *pQueue, struct TCB_s *pTask)` — insert a task
+- `void task_queue_init(TCBQueue_t *pQueue)` — initialize an empty queue.
+- `void task_queue_add(TCBQueue_t *pQueue, struct TCB_s *pTask)` — insert a task
   by descending priority with FIFO ordering for equal priorities.
-- `void TaskQueueRemove(TCBQueue_t *pQueue, struct TCB_s *pTask)` — remove a
+- `void task_queue_remove(TCBQueue_t *pQueue, struct TCB_s *pTask)` — remove a
   task from the queue if present.
-- `struct TCB_s *TaskQueuePopHead(TCBQueue_t *pQueue)` — remove and return the
+- `struct TCB_s *task_queue_pop_head(TCBQueue_t *pQueue)` — remove and return the
   highest-priority task, or `NULL` if empty.
 
 ### `kernel/port.h`
 
-- `void StartFirstTask(void) __attribute__((noreturn))` — restore the selected
+- `void port_start_first_task(void) __attribute__((noreturn))` — restore the selected
   task context and enter it; implemented in `arch/aarch64/portASM.S`.
 - Extern assembly-shared symbols: `ullPortYieldRequired`,
   `ullPortInterruptNesting`, `ullCriticalNesting`,

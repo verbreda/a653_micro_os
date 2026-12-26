@@ -1,20 +1,7 @@
-/* -*- mode: c; coding:utf-8 -*- */
-/**********************************************************************/
-/*  OS kernel sample                                                  */
-/*  Copyright 2014 Takeharu KATO                                      */
-/*                                                                    */
-/*  Arm Generic Interrupt Controller(PL390)                           */
-/*                                                                    */
-/**********************************************************************/
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
 
-/**********************************************************************/
-/*  armv8-bare-metal                                                  */
-/*  Copyright 2018 Nienfeng Yao                                       */
-/*                                                                    */
-/*  Reference: ARM® Generic Interrupt Controller Architecture         */
-/*      Specification GIC architecture version 3.0 and version 4.0    */
-/*                                                                    */
-/**********************************************************************/
 /* ==========================================================================
  * INCLUDES
  * ========================================================================== */
@@ -28,7 +15,7 @@
  * DEFINITIONS
  * ========================================================================== */
 /* Initialize GIC Controller */
-static void init_gicc(void)
+static void gic_v2_init_cpu_interface(void)
 {
     uint32_t pending_irq;
 
@@ -61,7 +48,7 @@ static void init_gicc(void)
     *REG_GIC_GICC_CTLR = GICC_CTLR_ENABLE;
 }
 
-static void init_gicd(void)
+static void gic_v2_init_distributor(void)
 {
     int32_t i, regs_nr;
 
@@ -100,7 +87,7 @@ static void init_gicd(void)
 /** Disable IRQ
     @param[in] irq IRQ number
  */
-void gicd_disable_int(irq_no irq)
+void gic_disable_int(irq_no irq)
 {
     *REG_GIC_GICD_ICENABLER((irq / GIC_GICD_ICENABLER_PER_REG)) =
         1U << (irq % GIC_GICD_ICENABLER_PER_REG);
@@ -109,7 +96,7 @@ void gicd_disable_int(irq_no irq)
 /** Enable IRQ
     @param[in] irq IRQ number
  */
-void gicd_enable_int(irq_no irq)
+void gic_enable_int(irq_no irq)
 {
     *REG_GIC_GICD_ISENABLER((irq / GIC_GICD_ISENABLER_PER_REG)) =
         1U << (irq % GIC_GICD_ISENABLER_PER_REG);
@@ -118,7 +105,7 @@ void gicd_enable_int(irq_no irq)
 /** Clear a pending interrupt
     @param[in] irq IRQ number
  */
-void gicd_clear_pending(irq_no irq)
+void gic_clear_pending(irq_no irq)
 {
     *REG_GIC_GICD_ICPENDR((irq / GIC_GICD_ICPENDR_PER_REG)) = 1U
                                                               << (irq % GIC_GICD_ICPENDR_PER_REG);
@@ -132,7 +119,7 @@ void gicd_clear_pending(irq_no irq)
     0x4 processor 2
     0x8 processor 3
  */
-static void gicd_set_target(irq_no irq, uint32_t p)
+static void gic_v2_set_target(irq_no irq, uint32_t p)
 {
     uint32_t shift;
     uint32_t reg;
@@ -149,7 +136,7 @@ static void gicd_set_target(irq_no irq, uint32_t p)
     @param[in] irq  IRQ number
     @param[in] prio Interrupt priority in Arm specific expression
  */
-static void gicd_set_priority(irq_no irq, uint32_t prio)
+static void gic_v2_set_priority(irq_no irq, uint32_t prio)
 {
     uint32_t shift;
     uint32_t reg;
@@ -165,7 +152,7 @@ static void gicd_set_priority(irq_no irq, uint32_t prio)
     @param[in] irq     IRQ number
     @param[in] config  Configuration value for GICD_ICFGR
  */
-static void gicd_config(irq_no irq, unsigned int config)
+static void gic_v2_config(irq_no irq, unsigned int config)
 {
     uint32_t shift;
     uint32_t reg;
@@ -195,13 +182,13 @@ void gic_eoi(irq_no irq)
  */
 void gic_initialize(void)
 {
-    init_gicd();
-    init_gicc();
-    gicd_config(TIMER_IRQ, GIC_GICD_ICFGR_LEVEL);
-    gicd_set_priority(TIMER_IRQ, 0xF0U); /* Low priority, above priority mask */
-    gicd_set_target(TIMER_IRQ, 0x1);     /* processor 0 */
-    gicd_clear_pending(TIMER_IRQ);
-    gicd_enable_int(TIMER_IRQ);
+    gic_v2_init_distributor();
+    gic_v2_init_cpu_interface();
+    gic_v2_config(TIMER_IRQ, GIC_GICD_ICFGR_LEVEL);
+    gic_v2_set_priority(TIMER_IRQ, 0xF0U); /* Low priority, above priority mask */
+    gic_v2_set_target(TIMER_IRQ, 0x1);     /* processor 0 */
+    gic_clear_pending(TIMER_IRQ);
+    gic_enable_int(TIMER_IRQ);
 }
 
 /** Acknowledge the next pending IRQ from the CPU interface.

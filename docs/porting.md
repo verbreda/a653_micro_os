@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 # Porting Guide
 
 The kernel is separated from board-specific code. To support another AArch64
@@ -22,9 +27,9 @@ Implement the common API from `drivers/gic.h`:
 void gic_initialize(void);
 int gic_find_pending_irq(irq_no *irqp);
 void gic_eoi(irq_no irq);
-void gicd_disable_int(irq_no irq);
-void gicd_enable_int(irq_no irq);
-void gicd_clear_pending(irq_no irq);
+void gic_disable_int(irq_no irq);
+void gic_enable_int(irq_no irq);
+void gic_clear_pending(irq_no irq);
 ```
 
 Select the implementation with `GIC_VERSION`. Only the selected source is
@@ -45,11 +50,11 @@ tick handling, and counter reads, plus:
 
 - boot entry symbol `_boot`
 - 2 KiB-aligned `_vector_table`
-- `StartFirstTask`, `SWIInterruptHandler`, `IRQInterruptHandler`
+- `port_start_first_task`, `SWIInterruptHandler`, `IRQInterruptHandler`
 - context save/restore and the symbols declared in `kernel/port.h`:
   `g_pRunningTask`, `ullPortYieldRequired`, `ullPortInterruptNesting`,
   `ullCriticalNesting`, and `ullPortTaskHasFPUContext`
-- `RescheduleNow()` called from the outer IRQ/SVC switch path
+- `sched_reschedule_now()` called from the outer IRQ/SVC switch path
 
 ## 5. Configuration and verification
 

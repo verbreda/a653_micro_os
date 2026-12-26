@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /*
  * boot.S - AArch64 boot and early CPU initialization for a653_micro_os
  *

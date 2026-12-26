@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /*
  * asm_vectors.S - AArch64 exception vector table for a653_micro_os
  *
@@ -8,20 +12,20 @@
  *   ------   ----------------------------------   -----------------------
  *   0x000    Current EL with SP0, synchronous     SWIInterruptHandler
  *   0x080    Current EL with SP0, IRQ             IRQInterruptHandler
- *   0x100    Current EL with SP0, FIQ             FIQInterrupt
- *   0x180    Current EL with SP0, SError          SErrorInterrupt
+ *   0x100    Current EL with SP0, FIQ             exception_fiq
+ *   0x180    Current EL with SP0, SError          exception_serror
  *   0x200    Current EL with SPx, synchronous     SWIInterruptHandler
  *   0x280    Current EL with SPx, IRQ             IRQInterruptHandler
- *   0x300    Current EL with SPx, FIQ             FIQInterrupt
- *   0x380    Current EL with SPx, SError          SErrorInterrupt
- *   0x400    Lower EL (AArch64), synchronous      SynchronousInterrupt
+ *   0x300    Current EL with SPx, FIQ             exception_fiq
+ *   0x380    Current EL with SPx, SError          exception_serror
+ *   0x400    Lower EL (AArch64), synchronous      exception_synchronous
  *   0x480    Lower EL (AArch64), IRQ              IRQInterruptHandler
- *   0x500    Lower EL (AArch64), FIQ              FIQInterrupt
- *   0x580    Lower EL (AArch64), SError           SErrorInterrupt
- *   0x600    Lower EL (AArch32), synchronous      SynchronousInterrupt
+ *   0x500    Lower EL (AArch64), FIQ              exception_fiq
+ *   0x580    Lower EL (AArch64), SError           exception_serror
+ *   0x600    Lower EL (AArch32), synchronous      exception_synchronous
  *   0x680    Lower EL (AArch32), IRQ              IRQInterruptHandler
- *   0x700    Lower EL (AArch32), FIQ              FIQInterrupt
- *   0x780    Lower EL (AArch32), SError           SErrorInterrupt
+ *   0x700    Lower EL (AArch32), FIQ              exception_fiq
+ *   0x780    Lower EL (AArch32), SError           exception_serror
  *
  * Tasks execute in EL1t (PSTATE.SP = 0, using SP_EL0), so task SWI/IRQ
  * exceptions select the "Current EL with SP0" group.  Exception handlers run
@@ -52,9 +56,9 @@ _vector_table:
     .align 7
     b       IRQInterruptHandler    /* 0x080: IRQ. */
     .align 7
-    b       FIQInterrupt           /* 0x100: FIQ. */
+    b       exception_fiq           /* 0x100: FIQ. */
     .align 7
-    b       SErrorInterrupt        /* 0x180: SError. */
+    b       exception_serror        /* 0x180: SError. */
 
     /*
      * --- Group 1: Current EL with SPx (EL1h / handler stack) ---
@@ -66,9 +70,9 @@ _vector_table:
     .align 7
     b       IRQInterruptHandler    /* 0x280: IRQ. */
     .align 7
-    b       FIQInterrupt           /* 0x300: FIQ. */
+    b       exception_fiq           /* 0x300: FIQ. */
     .align 7
-    b       SErrorInterrupt        /* 0x380: SError. */
+    b       exception_serror        /* 0x380: SError. */
 
     /*
      * --- Group 2: Lower EL using AArch64 ---
@@ -76,25 +80,25 @@ _vector_table:
      * the same handlers so exceptions from a future EL0 task are diagnosable.
      */
     .align 7
-    b       SynchronousInterrupt   /* 0x400: Synchronous. */
+    b       exception_synchronous   /* 0x400: Synchronous. */
     .align 7
     b       IRQInterruptHandler    /* 0x480: IRQ. */
     .align 7
-    b       FIQInterrupt           /* 0x500: FIQ. */
+    b       exception_fiq           /* 0x500: FIQ. */
     .align 7
-    b       SErrorInterrupt        /* 0x580: SError. */
+    b       exception_serror        /* 0x580: SError. */
 
     /*
      * --- Group 3: Lower EL using AArch32 ---
      * Not used by this AArch64-only kernel; routed to fatal handlers.
      */
     .align 7
-    b       SynchronousInterrupt   /* 0x600: Synchronous. */
+    b       exception_synchronous   /* 0x600: Synchronous. */
     .align 7
     b       IRQInterruptHandler    /* 0x680: IRQ. */
     .align 7
-    b       FIQInterrupt           /* 0x700: FIQ. */
+    b       exception_fiq           /* 0x700: FIQ. */
     .align 7
-    b       SErrorInterrupt        /* 0x780: SError. */
+    b       exception_serror        /* 0x780: SError. */
 
 .end

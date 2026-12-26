@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+
 """QEMU smoke test for a653_micro_os.
 
 Boots the kernel under QEMU and verifies that:

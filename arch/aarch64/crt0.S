@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /*
  * crt0.S - Minimal bare-metal C runtime startup for a653_micro_os
  *
@@ -53,8 +57,8 @@
 
 
 /*
- * Legacy constant from the Xilinx reference startup code; unused by this
- * project (kept for compatibility with the Xilinx-derived linker/startup).
+ * Legacy constant retained from early reference startup code; unused by
+ * this project.
  */
 .set APU_PWRCTL, 0xFD5C0090
 

@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 # Configuration
 
 All kernel tuning values are centralized in `include/config.h`.

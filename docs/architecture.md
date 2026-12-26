@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 # Architecture
 
 `a653_micro_os` is a small bare-metal AArch64 kernel organized into explicit
@@ -17,22 +22,22 @@ lib/printf/          small freestanding formatted-output library
 
 ```c
 platform_init();      /* board init: interrupt controller, device setup */
-SchedulerInit();      /* initialize queues and create the idle task */
+sched_init();      /* initialize queues and create the idle task */
 app_create_tasks();   /* create application tasks */
-TimerStart();         /* program the architected virtual timer */
-SchedulerStart();     /* select the first task and enter it */
+timer_start();         /* program the architected virtual timer */
+sched_start();     /* select the first task and enter it */
 ```
 
-The scheduler rejects task creation before `SchedulerInit()` and rejects
+The scheduler rejects task creation before `sched_init()` and rejects
 duplicate initialization. Runtime assertions in debug/critical paths report
-failures through `panic()`, which masks interrupts, prints diagnostics, and
+failures through `panic_fatal()`, which masks interrupts, prints diagnostics, and
 halts the CPU.
 
 ## Tasks and scheduler ownership
 
 - `kernel/tasks.c` owns the TCB table, stack-frame construction, task lifecycle
-  APIs (`TaskCreate`, `TaskDelete`, `TaskSuspend`, `TaskResume`,
-  `TaskSetPriority`), stack-overflow checking, FPU opt-in, and critical-section
+  APIs (`task_create`, `task_delete`, `task_suspend`, `task_resume`,
+  `task_set_priority`), stack-overflow checking, FPU opt-in, and critical-section
   nesting.
 - `kernel/sched.c` owns the ready/blocked queues, scheduling policy,
   yield/reschedule handling, tick-based wakeups, and scheduler state.

@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /* ==========================================================================
  * INCLUDES
  * ========================================================================== */
@@ -7,7 +11,7 @@
 /* ==========================================================================
  * DEFINITIONS
  * ========================================================================== */
-void TaskQueueInit(TCBQueue_t *pQueue)
+void task_queue_init(TCBQueue_t *pQueue)
 {
     if (pQueue != NULL)
     {
@@ -15,7 +19,7 @@ void TaskQueueInit(TCBQueue_t *pQueue)
     }
 }
 
-void TaskQueueAdd(TCBQueue_t *pQueue, struct TCB_s *pTask)
+void task_queue_add(TCBQueue_t *pQueue, struct TCB_s *pTask)
 {
     if (pQueue == NULL || pTask == NULL)
     {
@@ -53,7 +57,7 @@ void TaskQueueAdd(TCBQueue_t *pQueue, struct TCB_s *pTask)
     pPrevTask->pNext = pTask;
 }
 
-void TaskQueueRemove(TCBQueue_t *pQueue, struct TCB_s *pTask)
+void task_queue_remove(TCBQueue_t *pQueue, struct TCB_s *pTask)
 {
     if (pQueue == NULL || pTask == NULL)
     {
@@ -80,7 +84,7 @@ void TaskQueueRemove(TCBQueue_t *pQueue, struct TCB_s *pTask)
     }
 }
 
-struct TCB_s *TaskQueuePopHead(TCBQueue_t *pQueue)
+struct TCB_s *task_queue_pop_head(TCBQueue_t *pQueue)
 {
     if (pQueue == NULL)
     {

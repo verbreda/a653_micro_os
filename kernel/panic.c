@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /* ==========================================================================
  * INCLUDES
  * ========================================================================== */
@@ -11,7 +15,7 @@
 /* ==========================================================================
  * DEFINITIONS
  * ========================================================================== */
-void halt(void)
+void panic_halt(void)
 {
     for (;;)
     {
@@ -19,7 +23,7 @@ void halt(void)
     }
 }
 
-void panic(const char *format, ...)
+void panic_fatal(const char *format, ...)
 {
     DISABLE_INTERRUPTS();
 
@@ -30,5 +34,5 @@ void panic(const char *format, ...)
     va_end(va);
     uart_puts("\r\n");
 
-    halt();
+    panic_halt();
 }

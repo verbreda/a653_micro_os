@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 # a653_micro_os
 
 A small bare-metal AArch64 RTOS/scheduler for QEMU's `virt` machine and the
@@ -23,7 +28,7 @@ runs directly from QEMU `-kernel`.
 - Full GPR context save/restore plus ELR/SPSR, per-task critical-section
   nesting, and opt-in lazy FP/SIMD (`Q0-Q31`, `FPCR`, `FPSR`) context saving
 - Scheduler queue locking around task and ISR-visible state changes
-- Per-task critical sections (`EnterCritical` / `ExitCritical`)
+- Per-task critical sections (`task_enter_critical` / `task_exit_critical`)
 - ARM architected virtual timer (`CNTV`) tick
 - Build-time selectable GICv2 and GICv3 drivers with IAR acknowledgement and
   EOIR completion; GICv3 uses redistributors and ICC system registers
@@ -106,9 +111,9 @@ point `_boot`.
    `.bss`, then calls `main()`.
 6. `main()` calls `platform_init()`, initializes the scheduler (including the
    idle task), creates the demo tasks, prints the initial scheduler state,
-   starts the timer, and calls `SchedulerStart()`.
-7. `SchedulerStart()` selects the highest-priority ready task and calls
-   `StartFirstTask()`, whose `ERET` enters the first task in EL1t with
+   starts the timer, and calls `sched_start()`.
+7. `sched_start()` selects the highest-priority ready task and calls
+   `port_start_first_task()`, whose `ERET` enters the first task in EL1t with
    interrupts unmasked.
 
 CPU interrupts remain masked during boot and scheduler setup; the first task's
@@ -131,11 +136,11 @@ handles `SVC #0` yields. IRQ entries go to `IRQInterruptHandler`:
 1. Volatile registers, `ELR_EL1`, and `SPSR_EL1` are saved on the EL1 handler
    stack (`SP_EL1`).
 2. `ullPortInterruptNesting` is incremented.
-3. `IRQInterrupt()` in `arch/aarch64/exception.c` acknowledges the interrupt by reading
+3. `exception_irq()` in `arch/aarch64/exception.c` acknowledges the interrupt by reading
    `GICC_IAR`, dispatches the timer IRQ if applicable, and writes `GICC_EOIR`.
 4. If this was not a nested interrupt and `ullPortYieldRequired` is set, the
    handler restores the interrupted task state, performs a full context save,
-   calls `RescheduleNow()`, and restores the next task.
+   calls `sched_reschedule_now()`, and restores the next task.
 5. Otherwise it restores the interrupted context and returns with `ERET`.
 
 Nested interrupts do not trigger a context switch; only the outermost IRQ
@@ -175,7 +180,7 @@ linked lists (`TCBQueue_t`). `kernel/sched.c` keeps:
 
 Task state is tracked in `TCB_t::state` (`READY`, `RUNNING`, `BLOCKED`,
 `SUSPENDED`, or `UNUSED` for a free TCB slot). Scheduler queue mutations are
-protected by `SchedLock()`/`SchedUnlock()`, which save and restore the DAIF
+protected by `sched_lock()`/`sched_unlock()`, which save and restore the DAIF
 IRQ-mask state and can be nested. Internal queue helpers used by task lifecycle
 code are declared in `kernel/sched_internal.h`.
 
@@ -185,39 +190,39 @@ and time-slice interval are centralized in `include/config.h`.
 Key behavior:
 
 - Higher numeric priority values run first.
-- `SchedulerInit()` returns `0` on success and `-1` on duplicate
+- `sched_init()` returns `0` on success and `-1` on duplicate
   initialization; it creates `IdleTask` at priority 0.
-- `TaskCreate()` allocates a free TCB from the static
+- `task_create()` allocates a free TCB from the static
   `g_tasks[CONFIG_MAX_TASKS]` table (only after scheduler initialization),
   fills the caller-provided stack with `TASK_STACK_FILL_PATTERN`, and
   initializes a 102-word context frame. `pvParameters` is passed in `X0`.
-- `SchedulerStart()` requires an initialized scheduler, pops the
+- `sched_start()` requires an initialized scheduler, pops the
   highest-priority ready task, and starts it.
-- `RescheduleNow()` checks blocked-task wakeups, re-queues the running task
+- `sched_reschedule_now()` checks blocked-task wakeups, re-queues the running task
   unless it is blocked, suspended, or deleted, checks stack canaries, and
   selects the highest-priority ready task.
-- `SchedYield()` executes `svc #0` for an immediate voluntary switch.
-- `SchedSleepUntilTicks()` / `SchedSleepUntil()` mark the current task blocked
+- `sched_yield()` executes `svc #0` for an immediate voluntary switch.
+- `sched_sleep_until_ticks()` / `sched_sleep_until()` mark the current task blocked
   with an absolute tick deadline and yield. Blocking inside a critical section
   or interrupt handler triggers an assertion failure.
-- `SchedCheckBlockedTasks()` moves tasks with `now >= wakeTimeTicks` back to
+- `sched_check_blocked_tasks()` moves tasks with `now >= wakeTimeTicks` back to
   the ready queue and returns how many tasks were moved.
 - `timer_handler()` requests a reschedule every `CONFIG_TIME_SLICE_TICKS`
   ticks or whenever a blocked task becomes due.
-- `TaskCreate()`, `TaskDelete()`/`TaskDeleteSelf()`, `TaskSuspend()`,
-  `TaskResume()`, and `TaskSetPriority()` live in `kernel/tasks.c`. The idle
+- `task_create()`, `task_delete()`/`task_delete_self()`, `task_suspend()`,
+  `task_resume()`, and `task_set_priority()` live in `kernel/tasks.c`. The idle
   task cannot be deleted or suspended.
-- `TaskCheckStackOverflow()` checks the bottom-of-stack canary and saved stack
-  pointer; failures invoke `vApplicationStackOverflowHook()` (weak default
+- `task_check_stack_overflow()` checks the bottom-of-stack canary and saved stack
+  pointer; failures invoke `task_stack_overflow_hook()` (weak default
   panics and halts).
-- `SchedShow()` prints the current running, ready, and blocked tasks.
+- `sched_show()` prints the current running, ready, and blocked tasks.
 
 A task that returns from its entry function branches to an internal exit trap
 that panics with the task name instead of returning to address zero. Task
 entry points should still loop forever.
 
 FP/SIMD context is saved lazily: `ullPortTaskHasFPUContext` starts at zero for
-each task, and a task must call `TaskUsesFPU()` (or
+each task, and a task must call `task_uses_fpu()` (or
 `portTASK_USES_FLOATING_POINT()`) before executing FP/SIMD instructions. Context
 switches skip the 0x210-byte FPU frame area for tasks that never opt in.
 
@@ -225,7 +230,7 @@ switches skip the 0x210-byte FPU frame area for tasks that never opt in.
 
 `kernel/timer.c` uses the ARM architected virtual timer:
 
-- `platform_init()` initializes the GIC; `TimerStart()` reads `CNTFRQ_EL0`,
+- `platform_init()` initializes the GIC; `timer_start()` reads `CNTFRQ_EL0`,
   computes the reload period for `configTICK_RATE_HZ` (default 1000 Hz from
   `include/config.h`), programs `CNTV_CVAL_EL0`, and enables the virtual timer.
   It leaves CPU IRQs masked.
@@ -238,10 +243,10 @@ switches skip the 0x210-byte FPU frame area for tasks that never opt in.
   - checks blocked-task wakeups,
   - requests rescheduling every `CONFIG_TIME_SLICE_TICKS` ticks or when a task
     wakes.
-- `GetTicks()` returns the tick count since startup.
-- `GetTimeMS()` converts ticks to elapsed milliseconds.
-- `sleep(seconds)` and `msleep(milliseconds)` block the current task via
-  `SchedSleepUntilTicks()`.
+- `timer_get_ticks()` returns the tick count since startup.
+- `timer_get_time_ms()` converts ticks to elapsed milliseconds.
+- `timer_sleep(seconds)` and `timer_msleep(milliseconds)` block the current task via
+  `sched_sleep_until_ticks()`.
 
 The timer PPI is IRQ 27 on QEMU `virt`, configured level-sensitive with a low
 priority (`0xF0`) and priority mask `0xFF`.
@@ -280,7 +285,7 @@ and initializes the CPU interface through `ICC_SRE_EL1`, `ICC_PMR_EL1`,
 `ICC_BPR1_EL1`, and `ICC_IGRPEN1_EL1`. Acknowledgement reads `ICC_IAR1_EL1`
 and completion writes `ICC_EOIR1_EL1`.
 
-`IRQInterrupt()` in `arch/aarch64/exception.c` dispatches IRQ 27 to `timer_handler()`.
+`exception_irq()` in `arch/aarch64/exception.c` dispatches IRQ 27 to `timer_handler()`.
 
 ---
 
@@ -405,47 +410,47 @@ documentation for every prototype.
 
 ### Tasks and critical sections (`include/task.h`)
 
-- `TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t code, void *pvParameters, StackType_t *stack, configSTACK_DEPTH_TYPE depth)`
-- `void TaskDelete(TaskHandle_t xTask)` / `void TaskDeleteSelf(void)`
-- `void TaskSuspend(TaskHandle_t xTask)` / `void TaskResume(TaskHandle_t xTask)`
-- `void TaskSetPriority(TaskHandle_t xTask, uint32_t prio)`
-- `void TaskCheckStackOverflow(TaskHandle_t xTask)`
-- `void TaskUsesFPU(void)`
-- `void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)`
-- `void EnterCritical(void)`
-- `void ExitCritical(void)`
+- `TaskHandle_t task_create(const char *name, uint32_t prio, TaskFunction_t code, void *pvParameters, StackType_t *stack, configSTACK_DEPTH_TYPE depth)`
+- `void task_delete(TaskHandle_t xTask)` / `void task_delete_self(void)`
+- `void task_suspend(TaskHandle_t xTask)` / `void task_resume(TaskHandle_t xTask)`
+- `void task_set_priority(TaskHandle_t xTask, uint32_t prio)`
+- `void task_check_stack_overflow(TaskHandle_t xTask)`
+- `void task_uses_fpu(void)`
+- `void task_stack_overflow_hook(TaskHandle_t xTask, char *pcTaskName)`
+- `void task_enter_critical(void)`
+- `void task_exit_critical(void)`
 
 ### Scheduler (`include/sched.h`)
 
-- `int SchedulerInit(void)`
-- `bool SchedulerIsInitialized(void)`
-- `const char *SchedulerCurrentTaskName(void)`
-- `void SchedulerStart(void)`
-- `void SchedYield(void)`
-- `int SchedCheckBlockedTasks(void)`
-- `void SchedSleepUntilTicks(uint64_t wakeTimeTicks)`
-- `void SchedSleepUntil(uint64_t wakeTimeMS)`
-- `void SchedShow(void)`
-- `void RescheduleRequest(void)`
-- `void RescheduleNow(void)`
-- `uint64_t SchedLock(void)` / `void SchedUnlock(uint64_t state)`
+- `int sched_init(void)`
+- `bool sched_is_initialized(void)`
+- `const char *sched_current_task_name(void)`
+- `void sched_start(void)`
+- `void sched_yield(void)`
+- `int sched_check_blocked_tasks(void)`
+- `void sched_sleep_until_ticks(uint64_t wakeTimeTicks)`
+- `void sched_sleep_until(uint64_t wakeTimeMS)`
+- `void sched_show(void)`
+- `void sched_reschedule_request(void)`
+- `void sched_reschedule_now(void)`
+- `uint64_t sched_lock(void)` / `void sched_unlock(uint64_t state)`
 
 ### Timer (`include/timer.h`)
 
-- `void TimerStart(void)`
-- `void TickSetCallback(TickHandler_t callback)`
+- `void timer_start(void)`
+- `void timer_set_tick_callback(TickHandler_t callback)`
 - `void timer_handler(void)`
-- `void sleep(uint32_t s)`
-- `void msleep(uint32_t ms)`
-- `uint64_t GetTicks(void)`
-- `uint64_t GetTimeMS(void)`
+- `void timer_sleep(uint32_t s)`
+- `void timer_msleep(uint32_t ms)`
+- `uint64_t timer_get_ticks(void)`
+- `uint64_t timer_get_time_ms(void)`
 
 ### Configuration and platform
 
 - `include/config.h`: centralized kernel limits, tick rate, time slice, stacks,
   and assertion control.
 - `platform/qemu_virt/platform.h`: `void platform_init(void)`.
-- `kernel/panic.h`: `void panic(const char *format, ...)`, `void halt(void)`, and
+- `kernel/panic.h`: `void panic_fatal(const char *format, ...)`, `void panic_halt(void)`, and
   `KERNEL_ASSERT(condition, message)`.
 
 ### Interrupt controller (`drivers/gic.h`, selected driver via `GIC_VERSION`)
@@ -453,9 +458,9 @@ documentation for every prototype.
 - `void gic_initialize(void)`
 - `int gic_find_pending_irq(irq_no *irqp)`
 - `void gic_eoi(irq_no irq)`
-- `void gicd_disable_int(irq_no irq)`
-- `void gicd_enable_int(irq_no irq)`
-- `void gicd_clear_pending(irq_no irq)`
+- `void gic_disable_int(irq_no irq)`
+- `void gic_enable_int(irq_no irq)`
+- `void gic_clear_pending(irq_no irq)`
 
 ### UART (`drivers/uart.h`)
 
@@ -468,20 +473,20 @@ documentation for every prototype.
 
 ### Exceptions (`arch/aarch64/exception.h`)
 
-- `void IRQInterrupt(void)`
-- `void FIQInterrupt(void)`
-- `void SynchronousInterrupt(void)`
-- `void SErrorInterrupt(void)`
+- `void exception_irq(void)`
+- `void exception_fiq(void)`
+- `void exception_synchronous(void)`
+- `void exception_serror(void)`
 
 ### AArch64 register accessors (`arch/aarch64/aarch64.h`)
 
-- `uint32_t raw_read_cntfrq_el0(void)` / `void raw_write_cntfrq_el0(uint32_t)`
-- `uint64_t raw_read_cntvct_el0(void)`
-- `uint64_t raw_read_cntv_cval_el0(void)` / `void raw_write_cntv_cval_el0(uint64_t)`
-- `uint32_t raw_read_cntv_ctl(void)`
-- `void enable_cntv(void)` / `void disable_cntv(void)`
-- `uint64_t raw_read_esr_el1(void)` / `raw_read_elr_el1(void)` /
-  `raw_read_far_el1(void)` / `raw_read_spsr_el1(void)`
+- `uint32_t aarch64_get_cntfrq_el0(void)` / `void aarch64_set_cntfrq_el0(uint32_t)`
+- `uint64_t aarch64_get_cntvct_el0(void)`
+- `uint64_t aarch64_get_cntv_cval_el0(void)` / `void aarch64_set_cntv_cval_el0(uint64_t)`
+- `uint32_t aarch64_get_cntv_ctl(void)`
+- `void aarch64_enable_cntv(void)` / `void aarch64_disable_cntv(void)`
+- `uint64_t aarch64_get_esr_el1(void)` / `aarch64_get_elr_el1(void)` /
+  `aarch64_get_far_el1(void)` / `aarch64_get_spsr_el1(void)`
 
 ### Formatted output (`lib/printf/printf.h`)
 
@@ -501,4 +506,17 @@ documentation for every prototype.
   through the panic path, and halt the CPU.
 - UART output locking masks IRQs for the duration of a console write rather
   than using a task-blocking mutex.
+
+---
+
+## License
+
+This project is licensed under the MIT License; see `LICENSE` for the full text.
+Every file carries an `SPDX-License-Identifier: MIT` header.
+
+Third-party code included under the same MIT license:
+
+- `lib/printf/printf.c` and `lib/printf/printf.h`: Copyright (c) 2014-2019
+  Marco Paland, PALANDesign Hannover, Germany (MIT). The original copyright
+  and license notice in those files is retained verbatim.
 

@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 # Building and Testing
 
 ## Requirements
@@ -54,9 +59,9 @@ make test
    priorities, removal, and pop behavior.
 2. **ELF checks** — `tests/test_elf.sh` verifies static linking, entry point
    `0x40000000`, 2 KiB vector-table alignment, and required symbols such as
-   `_boot`, `_vector_table`, `SchedulerInit`, `SchedulerStart`,
-   `StartFirstTask`, `IRQInterruptHandler`, `TaskCreate`, `gic_initialize`,
-   `panic`, and `platform_init`.
+   `_boot`, `_vector_table`, `sched_init`, `sched_start`,
+   `port_start_first_task`, `IRQInterruptHandler`, `task_create`, `gic_initialize`,
+   `panic_fatal`, and `platform_init`.
 3. **QEMU smoke tests** — `tests/test_qemu.py` boots both GICv2 and GICv3
    images and verifies scheduler priority ordering, task output, and timer
    wakeups.

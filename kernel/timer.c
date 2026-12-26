@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /* ==========================================================================
  * INCLUDES
  * ========================================================================== */
@@ -20,7 +24,7 @@ static volatile uint64_t g_tickCount = 0;
 /* ==========================================================================
  * DEFINITIONS
  * ========================================================================== */
-void TickSetCallback(TickHandler_t callback)
+void timer_set_tick_callback(TickHandler_t callback)
 {
     g_tickHandler = callback;
 }
@@ -33,8 +37,8 @@ void timer_handler(void)
      * the past; advancing by one period would trigger back-to-back interrupts
      * until the timer catches up.
      */
-    uint64_t now = raw_read_cntvct_el0();
-    uint64_t previousCompare = raw_read_cntv_cval_el0();
+    uint64_t now = aarch64_get_cntvct_el0();
+    uint64_t previousCompare = aarch64_get_cntv_cval_el0();
     uint64_t nextCompare = previousCompare + g_timerPeriod;
     uint64_t missedTicks = 0;
 
@@ -58,37 +62,37 @@ void timer_handler(void)
 
     /* Request a reschedule for time slicing or if a sleeping task is due. */
     if (((g_tickCount % (uint64_t)CONFIG_TIME_SLICE_TICKS) == 0ULL) ||
-        (SchedCheckBlockedTasks() > 0))
+        (sched_check_blocked_tasks() > 0))
     {
-        RescheduleRequest();
+        sched_reschedule_request();
     }
 
-    raw_write_cntv_cval_el0(nextCompare);
+    aarch64_set_cntv_cval_el0(nextCompare);
 }
 
-void TimerStart(void)
+void timer_start(void)
 {
-    disable_cntv();
-    g_ticksPerSec = raw_read_cntfrq_el0();
+    aarch64_disable_cntv();
+    g_ticksPerSec = aarch64_get_cntfrq_el0();
     g_timerPeriod = (uint64_t)g_ticksPerSec / (uint64_t)configTICK_RATE_HZ;
     if (g_timerPeriod == 0)
     {
         g_timerPeriod = 1;
     }
-    raw_write_cntv_cval_el0(raw_read_cntvct_el0() + g_timerPeriod);
-    enable_cntv();
+    aarch64_set_cntv_cval_el0(aarch64_get_cntvct_el0() + g_timerPeriod);
+    aarch64_enable_cntv();
 
     /* Keep interrupts masked until the first task starts (ERET restores
      * the task's unmasked PSTATE). */
 }
 
-void sleep(uint32_t s)
+void timer_sleep(uint32_t s)
 {
-    uint64_t wakeTimeTicks = GetTicks() + ((uint64_t)s * (uint64_t)CONFIG_TICK_RATE_HZ);
-    SchedSleepUntilTicks(wakeTimeTicks);
+    uint64_t wakeTimeTicks = timer_get_ticks() + ((uint64_t)s * (uint64_t)CONFIG_TICK_RATE_HZ);
+    sched_sleep_until_ticks(wakeTimeTicks);
 }
 
-void msleep(uint32_t ms)
+void timer_msleep(uint32_t ms)
 {
     uint64_t ticks =
         (((uint64_t)ms * (uint64_t)CONFIG_TICK_RATE_HZ) + (uint64_t)(1000 - 1)) / (uint64_t)1000;
@@ -96,15 +100,15 @@ void msleep(uint32_t ms)
     {
         ticks = 1ULL;
     }
-    SchedSleepUntilTicks(GetTicks() + ticks);
+    sched_sleep_until_ticks(timer_get_ticks() + ticks);
 }
 
-uint64_t GetTicks(void)
+uint64_t timer_get_ticks(void)
 {
     return g_tickCount;
 }
 
-uint64_t GetTimeMS(void)
+uint64_t timer_get_time_ms(void)
 {
     return (g_tickCount * 1000ULL) / (uint64_t)configTICK_RATE_HZ;
 }

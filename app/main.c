@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /* ==========================================================================
  * INCLUDES
  * ========================================================================== */
@@ -26,7 +30,7 @@ static StackType_t task3Stack[STACK_DEPTH];
 /* ==========================================================================
  * DEFINITIONS
  * ========================================================================== */
-void task1(void *pvParameters)
+void app_task1(void *pvParameters)
 {
     (void)pvParameters;
     uint64_t a = 0;
@@ -36,11 +40,11 @@ void task1(void *pvParameters)
         uint64_t state = uart_lock();
         printf("Task 1: Seconds %u\r\n", (uint32_t)a);
         uart_unlock(state);
-        sleep(1);
+        timer_sleep(1);
     }
 }
 
-void task2(void *pvParameters)
+void app_task2(void *pvParameters)
 {
     (void)pvParameters;
     uint64_t b = 0;
@@ -51,11 +55,11 @@ void task2(void *pvParameters)
         printf("Task 2: Seconds %u\r\n", (uint32_t)b);
         uart_unlock(state);
 
-        sleep(2);
+        timer_sleep(2);
     }
 }
 
-void task3(void *pvParameters)
+void app_task3(void *pvParameters)
 {
     (void)pvParameters;
     uint64_t c = 0;
@@ -66,44 +70,53 @@ void task3(void *pvParameters)
         printf("Task 3: Seconds %u\r\n", (uint32_t)c);
         uart_unlock(state);
 
-        sleep(3);
+        timer_sleep(3);
     }
 }
 
 static int app_create_tasks(void)
 {
-    if (TaskCreate("Task1", 1, task1, NULL, task1Stack, STACK_DEPTH) == NULL)
+    if (task_create("Task1", 1, app_task1, NULL, task1Stack, STACK_DEPTH) == NULL)
     {
         return -1;
     }
-    if (TaskCreate("Task2", 2, task2, NULL, task2Stack, STACK_DEPTH) == NULL)
+    if (task_create("Task2", 2, app_task2, NULL, task2Stack, STACK_DEPTH) == NULL)
     {
         return -1;
     }
-    if (TaskCreate("Task3", 3, task3, NULL, task3Stack, STACK_DEPTH) == NULL)
+    if (task_create("Task3", 3, app_task3, NULL, task3Stack, STACK_DEPTH) == NULL)
     {
         return -1;
     }
     return 0;
 }
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
 int main(void)
 {
     platform_init();
 
-    if (SchedulerInit() != 0)
+    if (sched_init() != 0)
     {
-        panic("SchedulerInit failed");
+        panic_fatal("sched_init failed");
     }
 
     if (app_create_tasks() != 0)
     {
-        panic("failed to create application tasks");
+        panic_fatal("failed to create application tasks");
     }
 
-    SchedShow();
-    TimerStart();
-    SchedulerStart();
+    sched_show();
+    timer_start();
+    sched_start();
 
-    panic("scheduler returned unexpectedly");
+    panic_fatal("scheduler returned unexpectedly");
 }
+
+#ifdef __cplusplus
+}
+#endif

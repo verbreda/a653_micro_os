@@ -1,3 +1,8 @@
+<!--
+SPDX-License-Identifier: MIT
+Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+-->
+
 # a653_micro_os Wiki
 
 Welcome to the `a653_micro_os` wiki — a compact bare-metal AArch64 RTOS/scheduler
@@ -28,10 +33,10 @@ for QEMU `virt` and the Cortex-A53 CPU.
 
 ```c
 platform_init();      /* board init: interrupt controller, device setup */
-SchedulerInit();      /* initialize queues and create the idle task */
+sched_init();      /* initialize queues and create the idle task */
 app_create_tasks();   /* create application tasks */
-TimerStart();         /* program the architected virtual timer */
-SchedulerStart();     /* select the first task and enter it */
+timer_start();         /* program the architected virtual timer */
+sched_start();     /* select the first task and enter it */
 ```
 
 ## Source layout

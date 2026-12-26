@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+
 #
 # run_tests.sh - run the host-side ELF checks and QEMU smoke test
 #

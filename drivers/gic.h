@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 #ifndef GIC_H
 #define GIC_H
 
@@ -61,19 +65,19 @@ void gic_eoi(irq_no irq);
  * @brief Disable an interrupt in the GIC distributor/redistributor.
  * @param irq Interrupt ID to disable.
  */
-void gicd_disable_int(irq_no irq);
+void gic_disable_int(irq_no irq);
 
 /**
  * @brief Enable an interrupt in the GIC distributor/redistributor.
  * @param irq Interrupt ID to enable.
  */
-void gicd_enable_int(irq_no irq);
+void gic_enable_int(irq_no irq);
 
 /**
  * @brief Clear a pending interrupt in the GIC distributor/redistributor.
  * @param irq Interrupt ID whose pending bit is cleared.
  */
-void gicd_clear_pending(irq_no irq);
+void gic_clear_pending(irq_no irq);
 
 #ifdef __cplusplus
 }

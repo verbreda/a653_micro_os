@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+
 #
 # test_elf.sh - basic structural checks on the built bare-metal ELF image
 #
@@ -36,8 +39,8 @@ ENTRY="$(awk '/Entry point address:/ {print $4}' <<< "${ELF_HEADER}")"
 [[ "${ENTRY}" == "0x40000000" ]] || fail "unexpected entry point: ${ENTRY}"
 
 # Required symbols for boot, vectors, context switching, and scheduler.
-for sym in _boot _vector_table main SchedulerInit SchedulerStart StartFirstTask \
-           SWIInterruptHandler IRQInterruptHandler TaskCreate gic_initialize panic \
+for sym in _boot _vector_table main sched_init sched_start port_start_first_task \
+           SWIInterruptHandler IRQInterruptHandler task_create gic_initialize panic_fatal \
            platform_init; do
     grep -qE " [TtBbDd] ${sym}$" <<< "${SYMBOLS}" || fail "missing symbol: ${sym}"
 done

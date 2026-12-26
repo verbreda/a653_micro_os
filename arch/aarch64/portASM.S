@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
+ */
+
 /*
  * portASM.S - AArch64 context switching and exception entry/exit port
  *
@@ -22,13 +26,13 @@
  *   ullPortYieldRequired        - non-zero requests a switch at IRQ exit.
  *   ullPortTaskHasFPUContext    - non-zero when the current task uses FP/SIMD
  *                                 and its Q/FP registers must be saved/restored.
- *   IRQInterrupt                - C IRQ dispatcher (IAR/EOI and device work).
- *   RescheduleNow               - C scheduler decision function.
+ *   exception_irq                - C IRQ dispatcher (IAR/EOI and device work).
+ *   sched_reschedule_now               - C scheduler decision function.
  *
  * Caller/callee ABI:
  *   The C handlers are compiled for the standard AArch64 AAPCS64, so
  *   X19-X28 (and the low 64 bits of Q8-Q15) are callee-saved by C.  The IRQ
- *   path saves all caller-clobbered GPRs before calling IRQInterrupt; a full
+ *   path saves all caller-clobbered GPRs before calling exception_irq; a full
  *   save including callee-saved state is performed by SAVE_CONTEXT only when
  *   a context switch is actually requested.
  *
@@ -57,7 +61,7 @@
  *
  * The FPU area (Q0-Q31, FPCR, FPSR) always occupies its 0x210-byte slot in
  * the frame, but is only written/read when the task's FPU-used flag is set.
- * Tasks opt in by calling TaskUsesFPU() before executing FP/SIMD code.
+ * Tasks opt in by calling task_uses_fpu() before executing FP/SIMD code.
  *
  * tasks.c builds the initial frame with the same size and layout
  * (INITIAL_FRAME_WORDS = 102, ELR index 68, SPSR index 69).  Keeping these
@@ -68,8 +72,8 @@
 
 /* External C symbols referenced by the port. */
 .extern g_pRunningTask
-.extern RescheduleNow
-.extern IRQInterrupt
+.extern sched_reschedule_now
+.extern exception_irq
 .extern ullPortInterruptNesting
 .extern ullCriticalNesting
 .extern ullPortYieldRequired
@@ -78,7 +82,7 @@
 /* Symbols exported to the vector table and scheduler. */
 .global IRQInterruptHandler
 .global SWIInterruptHandler
-.global StartFirstTask
+.global port_start_first_task
 
 
 /*
@@ -291,7 +295,7 @@
  * SWIInterruptHandler
  *
  * Synchronous-exception entry for SVC calls (both SP0 and SPx vector groups
- * point here).  SchedYield()/SchedSleepUntil() execute SVC #0 to request a
+ * point here).  sched_yield()/sched_sleep_until() execute SVC #0 to request a
  * context switch.
  *
  * Flow:
@@ -299,7 +303,7 @@
  *   2. ESR_EL1.EC is checked; 0x15 identifies an AArch64 SVC instruction.
  *   3. Non-SVC synchronous exceptions enter Abort (spin) to preserve state
  *      for a debugger instead of attempting a switch.
- *   4. RescheduleNow() updates g_pRunningTask.
+ *   4. sched_reschedule_now() updates g_pRunningTask.
  *   5. RESTORE_CONTEXT resumes the selected task; when the same task is
  *      selected, execution continues at the instruction after SVC.
  *****************************************************************************/
@@ -315,7 +319,7 @@ SWIInterruptHandler:
     B.NE    Abort
 
     /* Select the next task, then enter it (or resume after SVC). */
-    BL      RescheduleNow
+    BL      sched_reschedule_now
     RESTORE_CONTEXT
 
 /* Fatal stop for unexpected synchronous exceptions taken on this entry. */
@@ -324,15 +328,15 @@ Abort:
 
 
 /******************************************************************************
- * StartFirstTask
+ * port_start_first_task
  *
- * Called by SchedulerStart() after the first task has been selected and
+ * Called by sched_start() after the first task has been selected and
  * g_pRunningTask is valid.  Ensures scheduler memory writes are visible and
  * restores the first task context.  This function does not return.
  *****************************************************************************/
 .align 8
-.type StartFirstTask, %function
-StartFirstTask:
+.type port_start_first_task, %function
+port_start_first_task:
     DSB     SY
     ISB     SY
     RESTORE_CONTEXT
@@ -353,7 +357,7 @@ StartFirstTask:
  * Flow:
  *   1. Save caller-clobbered state and ELR/SPSR on SP_EL1.
  *   2. Increment ullPortInterruptNesting and remember the old value.
- *   3. Call IRQInterrupt(), which acknowledges via GICC_IAR, dispatches the
+ *   3. Call exception_irq(), which acknowledges via GICC_IAR, dispatches the
  *      device handler, and completes via GICC_EOIR.
  *   4. Restore the nesting count.  If the old value was non-zero (nested
  *      IRQ), skip all context-switch logic and return directly.
@@ -361,7 +365,7 @@ StartFirstTask:
  *      the handler frame and ERET back to the interrupted context.
  *   6. If a switch is requested, clear the request flag, restore the
  *      interrupted GPR/ELR/SPSR state from the handler frame, then use
- *      SAVE_CONTEXT to capture the full task context, call RescheduleNow(),
+ *      SAVE_CONTEXT to capture the full task context, call sched_reschedule_now(),
  *      and RESTORE_CONTEXT into the next task.
  *
  * Interrupts remain masked throughout; ERET restores the target PSTATE from
@@ -399,7 +403,7 @@ IRQInterruptHandler:
     STP     X1, X5, [SP, #-0x10]!
 
     /* Interrupts are masked; call the C dispatcher. */
-    BL      IRQInterrupt
+    BL      exception_irq
 
     /* Restore the previous nesting count and check for a nested IRQ exit. */
     LDP     X1, X5, [SP], #0x10
@@ -443,7 +447,7 @@ IRQInterruptHandler:
      * task on SP_EL0, select the next task, and resume it.
      */
     SAVE_CONTEXT
-    BL      RescheduleNow
+    BL      sched_reschedule_now
     RESTORE_CONTEXT
 
 /*

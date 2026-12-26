@@ -1,5 +1,5 @@
-/*
- * Reference: ARM® Architecture Reference Manual ARMv8, for ARMv8-A architecture profile
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
  */
 
 /* ==========================================================================
@@ -19,7 +19,7 @@
     IMASK, bit [1]:        Timer interrupt mask bit.
     ENABLE, bit [0]:    Enables the timer.
 */
-uint32_t raw_read_cntv_ctl(void)
+uint32_t aarch64_get_cntv_ctl(void)
 {
     uint32_t cntv_ctl;
 
@@ -27,20 +27,20 @@ uint32_t raw_read_cntv_ctl(void)
     return cntv_ctl;
 }
 
-void disable_cntv(void)
+void aarch64_disable_cntv(void)
 {
     uint32_t cntv_ctl;
 
-    cntv_ctl = raw_read_cntv_ctl();
+    cntv_ctl = aarch64_get_cntv_ctl();
     cntv_ctl &= ~CNTV_CTL_ENABLE;
     __asm__ __volatile__("msr CNTV_CTL_EL0, %0\n\t" : : "r"(cntv_ctl) : "memory");
 }
 
-void enable_cntv(void)
+void aarch64_enable_cntv(void)
 {
     uint32_t cntv_ctl;
 
-    cntv_ctl = raw_read_cntv_ctl();
+    cntv_ctl = aarch64_get_cntv_ctl();
     cntv_ctl |= CNTV_CTL_ENABLE;
     __asm__ __volatile__("msr CNTV_CTL_EL0, %0\n\t" : : "r"(cntv_ctl) : "memory");
 }
@@ -49,7 +49,7 @@ void enable_cntv(void)
 CNTFRQ_EL0, Counter-timer Frequency register
     Holds the clock frequency of the system counter.
 */
-uint32_t raw_read_cntfrq_el0(void)
+uint32_t aarch64_get_cntfrq_el0(void)
 {
     uint32_t cntfrq_el0;
 
@@ -57,7 +57,7 @@ uint32_t raw_read_cntfrq_el0(void)
     return cntfrq_el0;
 }
 
-void raw_write_cntfrq_el0(uint32_t cntfrq_el0)
+void aarch64_set_cntfrq_el0(uint32_t cntfrq_el0)
 {
     __asm__ __volatile__("msr CNTFRQ_EL0, %0\n\t" : : "r"(cntfrq_el0) : "memory");
 }
@@ -65,7 +65,7 @@ void raw_write_cntfrq_el0(uint32_t cntfrq_el0)
 /* CNTVCT_EL0, Counter-timer Virtual Count register
     Holds the 64-bit virtual count value.
 */
-uint64_t raw_read_cntvct_el0(void)
+uint64_t aarch64_get_cntvct_el0(void)
 {
     uint64_t cntvct_el0;
 
@@ -76,7 +76,7 @@ uint64_t raw_read_cntvct_el0(void)
 /* CNTV_CVAL_EL0, Counter-timer Virtual Timer CompareValue register
     Holds the compare value for the virtual timer.
 */
-uint64_t raw_read_cntv_cval_el0(void)
+uint64_t aarch64_get_cntv_cval_el0(void)
 {
     uint64_t cntv_cval_el0;
 
@@ -84,12 +84,12 @@ uint64_t raw_read_cntv_cval_el0(void)
     return cntv_cval_el0;
 }
 
-void raw_write_cntv_cval_el0(uint64_t cntv_cval_el0)
+void aarch64_set_cntv_cval_el0(uint64_t cntv_cval_el0)
 {
     __asm__ __volatile__("msr CNTV_CVAL_EL0, %0\n\t" : : "r"(cntv_cval_el0) : "memory");
 }
 
-uint64_t raw_read_esr_el1(void)
+uint64_t aarch64_get_esr_el1(void)
 {
     uint64_t esr_el1;
 
@@ -97,7 +97,7 @@ uint64_t raw_read_esr_el1(void)
     return esr_el1;
 }
 
-uint64_t raw_read_elr_el1(void)
+uint64_t aarch64_get_elr_el1(void)
 {
     uint64_t elr_el1;
 
@@ -105,7 +105,7 @@ uint64_t raw_read_elr_el1(void)
     return elr_el1;
 }
 
-uint64_t raw_read_far_el1(void)
+uint64_t aarch64_get_far_el1(void)
 {
     uint64_t far_el1;
 
@@ -113,7 +113,7 @@ uint64_t raw_read_far_el1(void)
     return far_el1;
 }
 
-uint64_t raw_read_spsr_el1(void)
+uint64_t aarch64_get_spsr_el1(void)
 {
     uint64_t spsr_el1;
 
