@@ -1,27 +1,15 @@
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include <stdint.h>
 #include <stddef.h>
 #include "task.h"
 #include "sched.h"
 #include "uart.h"
 
-enum
-{
-    TASK_TABLE_SIZE = 16
-};
-
-struct TCB_s g_tasks[TASK_TABLE_SIZE];
-
-volatile int g_currentTaskIdx = 0;
-
-/* Interrupt nesting count, maintained by portASM.S. */
-volatile uint64_t ullPortInterruptNesting = 0;
-
-/* Critical section nesting count, saved/restored per task by portASM.S. */
-volatile uint64_t ullCriticalNesting = 0;
-
-/* Non-zero when the current task has opted into FP/SIMD context saving. */
-volatile uint64_t ullPortTaskHasFPUContext = 0;
-
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
 #define portEL1 ((StackType_t)0x04)
 #define portSP_EL0 ((StackType_t)0x00)
 #define portSP_ELx ((StackType_t)0x01)
@@ -40,8 +28,33 @@ volatile uint64_t ullPortTaskHasFPUContext = 0;
 #define INITIAL_FRAME_X30_INDEX 70u
 #define INITIAL_FRAME_X0_INDEX 100u
 
+/* ==========================================================================
+ * TYPES
+ * ========================================================================== */
+enum
+{
+    TASK_TABLE_SIZE = 16
+};
+
+/* ==========================================================================
+ * VARIABLES
+ * ========================================================================== */
+static struct TCB_s g_tasks[TASK_TABLE_SIZE];
+
 extern struct TCB_s *g_pRunningTask;
 
+/* Interrupt nesting count, maintained by portASM.S. */
+volatile uint64_t ullPortInterruptNesting = 0;
+
+/* Critical section nesting count, saved/restored per task by portASM.S. */
+volatile uint64_t ullCriticalNesting = 0;
+
+/* Non-zero when the current task has opted into FP/SIMD context saving. */
+volatile uint64_t ullPortTaskHasFPUContext = 0;
+
+/* ==========================================================================
+ * DEFINITIONS
+ * ========================================================================== */
 static void TaskExitTrap(void)
 {
     DISABLE_INTERRUPTS();

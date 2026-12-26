@@ -1,14 +1,20 @@
 #ifndef SCHED_H
 #define SCHED_H
 
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
+#include <stdint.h>
+#include "task.h"
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif
 
-#include <stdint.h>
-#include "task.h"
-
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
 /**
  * @brief Initialize the scheduler data structures and create the idle task.
  */

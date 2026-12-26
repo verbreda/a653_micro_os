@@ -1,3 +1,6 @@
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include <stdint.h>
 #include "aarch64.h"
 #include "board.h"
@@ -6,13 +9,17 @@
 #include "task.h"
 #include "sched.h"
 
+/* ==========================================================================
+ * VARIABLES
+ * ========================================================================== */
 static uint32_t g_ticksPerSec = 0;
 static uint64_t g_timerPeriod = 0;
-
 static TickHandler_t g_tickHandler = 0;
-
 static volatile uint64_t g_tickCount = 0;
 
+/* ==========================================================================
+ * DEFINITIONS
+ * ========================================================================== */
 void TickSetCallback(TickHandler_t callback)
 {
     g_tickHandler = callback;

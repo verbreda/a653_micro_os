@@ -1,9 +1,18 @@
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include "uart.h"
 #include "task.h"
 
-volatile unsigned int *const UART0DR = (unsigned int *)0x09000000;
-volatile unsigned int *const UART0FR = (unsigned int *)0x09000018;
+/* ==========================================================================
+ * VARIABLES
+ * ========================================================================== */
+static volatile unsigned int *const UART0DR = (unsigned int *)0x09000000;
+static volatile unsigned int *const UART0FR = (unsigned int *)0x09000018;
 
+/* ==========================================================================
+ * DEFINITIONS
+ * ========================================================================== */
 uint64_t uart_lock(void)
 {
     uint64_t daif;

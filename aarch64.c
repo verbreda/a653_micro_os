@@ -1,8 +1,16 @@
 /*
  * Reference: ARM® Architecture Reference Manual ARMv8, for ARMv8-A architecture profile
  */
+
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include <stdint.h>
 #include "aarch64.h"
+
+/* ==========================================================================
+ * DEFINITIONS
+ * ========================================================================== */
 
 /* CNTV_CTL_EL0, Counter-timer Virtual Timer Control register
     Control register for the virtual timer.

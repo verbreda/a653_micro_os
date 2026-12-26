@@ -1,11 +1,9 @@
 #ifndef GIC_H
 #define GIC_H
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif
-
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #if !defined(_BOARD_H)
 #error "Include board.h before this header file."
 #endif /* !_BOARD_H */
@@ -13,6 +11,14 @@ extern "C"
 #include <stdint.h>
 #include "exception.h"
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
 /* Select GICv2 or GICv3 at build time (default: GICv2). */
 #ifndef GIC_VERSION
 #define GIC_VERSION 2
@@ -22,8 +28,14 @@ extern "C"
 #error "GIC_VERSION must be 2 or 3"
 #endif
 
+/* ==========================================================================
+ * TYPES
+ * ========================================================================== */
 typedef int32_t irq_no; /* IRQ number */
 
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
 /**
  * @brief Initialize the configured GIC (GICv2 or GICv3).
  *

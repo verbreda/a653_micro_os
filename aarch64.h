@@ -9,11 +9,19 @@
 #if !defined(_AARCH64_H)
 #define _AARCH64_H
 
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif
 
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
 /* Timer */
 #define CNTV_CTL_ENABLE (1 << 0)  /* Enables the timer */
 #define CNTV_CTL_IMASK (1 << 1)   /* Timer interrupt mask bit */
@@ -26,6 +34,9 @@ extern "C"
  */
 #define wfi() asm volatile("wfi" : : : "memory")
 
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
 /**
  * @brief Read the virtual timer control register (CNTV_CTL_EL0).
  * @return Current CNTV_CTL_EL0 value.

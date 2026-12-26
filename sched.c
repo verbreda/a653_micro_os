@@ -1,3 +1,6 @@
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include "sched.h"
 #include <stddef.h>
 #include <stdbool.h>
@@ -6,23 +9,39 @@
 #include "timer.h"
 #include "uart.h"
 
-/* Set to 1 to pend a context switch from an ISR. */
-volatile uint64_t ullPortYieldRequired = 0;
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
+#define IDLE_STACK_DEPTH 0x200u
 
-extern volatile uint64_t ullPortInterruptNesting;
-
+/* ==========================================================================
+ * TYPES
+ * ========================================================================== */
 typedef struct TCBQueue_s
 {
     struct TCB_s *pHead;
 } TCBQueue_t;
 
+/* ==========================================================================
+ * VARIABLES
+ * ========================================================================== */
+/* Set to 1 to pend a context switch from an ISR. */
+volatile uint64_t ullPortYieldRequired = 0;
+
+extern volatile uint64_t ullPortInterruptNesting;
+
 struct TCB_s *g_pRunningTask = NULL;
-TCBQueue_t g_readyQueue;
-TCBQueue_t g_blockedQueue;
+static TCBQueue_t g_readyQueue;
+static TCBQueue_t g_blockedQueue;
 
 static bool g_schedulerStarted = false;
 static TaskHandle_t g_idleTask = NULL;
 
+static StackType_t idleTaskStack[IDLE_STACK_DEPTH];
+
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
 /**
  * @brief Remove a task from a scheduler queue.
  * @param pQueue Queue to remove the task from.
@@ -44,10 +63,9 @@ static void SchedAddToQueue(TCBQueue_t *pQueue, struct TCB_s *pTask);
  */
 static struct TCB_s *SchedPopHead(TCBQueue_t *pQueue);
 
-#define IDLE_STACK_DEPTH 0x200u
-
-static StackType_t idleTaskStack[IDLE_STACK_DEPTH];
-
+/* ==========================================================================
+ * DEFINITIONS
+ * ========================================================================== */
 static void SchedIdleTask(void *pvParameters)
 {
     (void)pvParameters;

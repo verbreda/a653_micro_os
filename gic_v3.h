@@ -1,17 +1,23 @@
 #ifndef GIC_V3_H
 #define GIC_V3_H
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif
-
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include "gic.h"
 
 #if GIC_VERSION != 3
 #error "gic_v3.h included, but GIC_VERSION is not 3"
 #endif
 
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
 /* GICv3 MMIO bases for QEMU virt: GICD at 0x08000000, GICR at 0x080A0000. */
 #define GICV3_GICD_BASE (GIC_BASE)
 #define GICV3_GICR_BASE (GIC_BASE + 0x000A0000UL)

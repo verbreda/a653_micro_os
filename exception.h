@@ -1,11 +1,30 @@
 #if !defined(_EXCEPTION_H)
 #define _EXCEPTION_H
 
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
+#if !defined(ASM_FILE)
+#include <stdint.h>
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif
 
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
+/*
+ * IRQ
+ */
+#define IRQ_FOUND (0)
+#define IRQ_NOT_FOUND (1)
+
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
 /**
  * @brief Top-level IRQ exception handler.
  *
@@ -35,18 +54,8 @@ void SynchronousInterrupt(void);
  */
 void SErrorInterrupt(void);
 
-/*
- * IRQ
- */
-#define IRQ_FOUND (0)
-#define IRQ_NOT_FOUND (1)
-
-#if !defined(ASM_FILE)
-#include <stdint.h>
-
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* !ASM_FILE */
 #endif /* _EXCEPTION_H */

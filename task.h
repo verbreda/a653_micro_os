@@ -1,15 +1,21 @@
 #ifndef INC_TASK_H
 #define INC_TASK_H
 
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif
 
-#include <stddef.h>
-#include <stdint.h>
-#include <stdbool.h>
-
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
 /*
  * DAIF bit masks for MSR DAIFSet/DAIFClr:
  *   bit 3 = D (debug), bit 2 = A (SError), bit 1 = I (IRQ), bit 0 = F (FIQ).
@@ -42,16 +48,7 @@ extern "C"
 /** Minimum task stack depth in StackType_t words (2 KiB). */
 #define TASK_MIN_STACK_WORDS 256u
 
-typedef uint64_t TickType_t;
-
-/**
- * @brief Task entry point function type.
- * @param pvParameters Task-specific argument passed in X0 at task entry.
- */
-typedef void (*TaskFunction_t)(void *);
-
 #define configSTACK_DEPTH_TYPE StackType_t
-typedef uint64_t StackType_t;
 
 /** Fill pattern used for unallocated task-stack words and canary checks. */
 #define TASK_STACK_FILL_PATTERN ((StackType_t)0xA5A5A5A5A5A5A5A5ULL)
@@ -76,6 +73,22 @@ typedef uint64_t StackType_t;
 #else /* if portBYTE_ALIGNMENT == 32 */
 #error "Invalid portBYTE_ALIGNMENT definition"
 #endif /* if portBYTE_ALIGNMENT == 32 */
+
+/** Port macro for FreeRTOS-style explicit FPU opt-in. */
+#define portTASK_USES_FLOATING_POINT() TaskUsesFPU()
+
+/* ==========================================================================
+ * TYPES
+ * ========================================================================== */
+typedef uint64_t TickType_t;
+
+/**
+ * @brief Task entry point function type.
+ * @param pvParameters Task-specific argument passed in X0 at task entry.
+ */
+typedef void (*TaskFunction_t)(void *);
+
+typedef uint64_t StackType_t;
 
 /**
  * @brief Task execution state stored in the TCB.
@@ -104,6 +117,9 @@ typedef struct TCB_s
     TaskState_t state;
 } TCB_t, *TaskHandle_t;
 
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
 /**
  * @brief Create a statically allocated task and add it to the ready queue.
  *
@@ -196,9 +212,6 @@ void TaskCheckStackOverflow(TaskHandle_t xTask);
  * executes any floating-point or SIMD instruction.
  */
 void TaskUsesFPU(void);
-
-/** Port macro for FreeRTOS-style explicit FPU opt-in. */
-#define portTASK_USES_FLOATING_POINT() TaskUsesFPU()
 
 /**
  * @brief Stack-overflow hook called when TaskCheckStackOverflow() detects

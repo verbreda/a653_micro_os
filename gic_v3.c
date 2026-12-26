@@ -12,12 +12,18 @@
  * waiting for GICD_CTLR.RWP after enabling affinity routing/group enables.
  */
 
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include <stdint.h>
 #include "board.h"
 #include "exception.h"
 #include "gic.h"
 #include "gic_v3.h"
 
+/* ==========================================================================
+ * DEFINITIONS
+ * ========================================================================== */
 static inline uint32_t gic_mmio_read32(uintptr_t address)
 {
     return *(volatile uint32_t *)address;

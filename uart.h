@@ -1,13 +1,19 @@
 #if !defined(_UART_H)
 #define _UART_H
 
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif
 
-#include <stdint.h>
-
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
 /**
  * @brief Save DAIF state and disable IRQs for atomic console output.
  * @return Previous DAIF register value.
