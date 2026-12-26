@@ -42,7 +42,10 @@
 /*
  * Pointer-sized constants holding the BSS bounds.  Loading them with
  * `ldr xN, label` loads the address stored in the literal pool entry.
+ * The pool must be 8-byte aligned because 64-bit LDR-literal requires it.
  */
+.align 3
+
 .Lsbss_start:
     .quad __sbss_start
 
