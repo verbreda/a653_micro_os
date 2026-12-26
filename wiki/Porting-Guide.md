@@ -37,10 +37,10 @@ compiled into the image.
 
 ## 3. UART / console
 
-Provide `uart_lock`, `uart_unlock`, `uart_putc`, `uart_puthex`, `uart_puts`,
-`_putchar`, and `_write` matching `drivers/uart.h`. Move device addresses from
-the driver into `board.h`; the QEMU driver uses `QEMU_VIRT_UART0_DR` and
-`QEMU_VIRT_UART0_FR`.
+Provide `uart_lock`, `uart_unlock`, `uart_try_getc`, `uart_putc`, `uart_puthex`,
+`uart_puts`, `_putchar`, and `_write` matching `drivers/uart.h`. Move device
+addresses from the driver into `board.h`; the QEMU driver uses
+`QEMU_VIRT_UART0_DR` and `QEMU_VIRT_UART0_FR`.
 
 ## 4. Timer and architecture port
 

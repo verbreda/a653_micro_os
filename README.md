@@ -49,6 +49,7 @@ material is mirrored under `wiki/` for publication to the GitHub Wiki.
 | Path | Purpose |
 | --- | --- |
 | `app/main.c` | Demo application startup sequence and three periodic tasks |
+| `app/shell.c` / `.h` | Interactive UART shell task and command handling |
 | `platform/qemu_virt/board.h` | QEMU `virt` MMIO bases and interrupt IDs |
 | `platform/qemu_virt/platform.c` | Board initialization (`platform_init`) |
 | `arch/aarch64/boot.S` | Reset entry, EL3/EL2/EL1 bring-up, stacks, vectors setup |
@@ -60,7 +61,7 @@ material is mirrored under `wiki/` for publication to the GitHub Wiki.
 | `drivers/gic.h` | Common GIC API and GICv2/GICv3 build-time selection |
 | `drivers/gic_v2.c` / `.h` | GICv2 distributor/CPU-interface driver |
 | `drivers/gic_v3.c` / `.h` | GICv3 distributor/redistributor/ICC driver |
-| `drivers/uart.c` / `.h` | PL011 UART output functions and console lock |
+| `drivers/uart.c` / `.h` | PL011 UART input/output functions and console lock |
 | `kernel/tasks.c` | TCB table, task lifecycle, stack frames, critical sections |
 | `kernel/sched.c` | Scheduler state, queues, selection, yield/sleep handling |
 | `kernel/task_queue.c` / `.h` | Priority-ordered task queue used by scheduler/tests |
@@ -293,6 +294,8 @@ and completion writes `ICC_EOIR1_EL1`.
 
 `drivers/uart.c` drives the QEMU PL011 UART at `0x09000000` using polling:
 
+- `uart_try_getc()` reads a received character when the receive FIFO is not
+  empty, without blocking.
 - `uart_putc()` waits for the transmit FIFO flag at offset `0x18`, then writes
   the character data register.
 - `uart_puts()` writes a null-terminated string.
@@ -399,7 +402,10 @@ git push github v0.1.0
 
 The demo tasks print messages at 1 s, 2 s, and 3 s intervals. The initial
 scheduler dump before the scheduler starts shows `Task3`, `Task2`, `Task1`,
-and `IdleTask` in ready-queue priority order.
+`IdleTask`, and `Shell` in ready-queue priority order. The shell task prints a
+`shell> ` prompt and supports `help`, `echo <text>`, `ps`, `tasks`, `uptime`,
+and `clear` commands. `ps` lists every active task with its state, priority,
+and cumulative CPU time in milliseconds.
 
 ---
 
@@ -416,6 +422,8 @@ documentation for every prototype.
 - `void task_set_priority(TaskHandle_t xTask, uint32_t prio)`
 - `void task_check_stack_overflow(TaskHandle_t xTask)`
 - `void task_uses_fpu(void)`
+- `size_t task_get_all(TaskHandle_t *pTasks, size_t maxTasks)`
+- `uint64_t task_get_cpu_time_ticks(TaskHandle_t xTask)`
 - `void task_stack_overflow_hook(TaskHandle_t xTask, char *pcTaskName)`
 - `void task_enter_critical(void)`
 - `void task_exit_critical(void)`
@@ -465,6 +473,7 @@ documentation for every prototype.
 ### UART (`drivers/uart.h`)
 
 - `uint64_t uart_lock(void)` / `void uart_unlock(uint64_t state)`
+- `bool uart_try_getc(char *c)`
 - `void uart_putc(const char c)`
 - `void uart_puts(const char *s)`
 - `void uart_puthex(uint64_t n)`

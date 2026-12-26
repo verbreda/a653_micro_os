@@ -34,6 +34,23 @@ void uart_unlock(uint64_t state)
     }
 }
 
+bool uart_try_getc(char *c)
+{
+    if (c == NULL)
+    {
+        return false;
+    }
+
+    /* FR.RXFE (bit 4) is set when the receive FIFO is empty. */
+    if (((*UART0FR) & (1U << 4)) != 0U)
+    {
+        return false;
+    }
+
+    *c = (char)(*UART0DR & 0xFFU);
+    return true;
+}
+
 static void uart_putc_unlocked(char c)
 {
     /* Wait for UART to become ready to transmit. */

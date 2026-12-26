@@ -90,6 +90,17 @@ Check a task's bottom-of-stack canary and saved stack pointer, invoking
 Mark the current task as using FP/SIMD registers so context switches preserve
 `Q0-Q31`, `FPCR`, and `FPSR`.
 
+### `size_t task_get_all(TaskHandle_t *pTasks, size_t maxTasks)`
+
+Collect handles for all tasks currently occupying a TCB slot, skipping unused
+slots, and return the number written.
+
+### `uint64_t task_get_cpu_time_ticks(TaskHandle_t xTask)`
+
+Return the cumulative CPU time a task has run for in timer ticks, including
+elapsed time for the currently running task. Returns `0` for a NULL or unused
+task.
+
 ### `void task_stack_overflow_hook(TaskHandle_t xTask, char *pcTaskName)`
 
 Weak stack-overflow hook. The default implementation reports the task name
@@ -274,6 +285,11 @@ Output a single character for the printf backend.
 ### `void uart_putc(const char c)`
 
 Transmit one character on UART0, waiting for FIFO readiness.
+
+### `bool uart_try_getc(char *c)`
+
+Read a character from UART0 if the receive FIFO is not empty. Returns `true`
+when a character was stored in `*c`, or `false` when no input is available.
 
 ### `void uart_puthex(uint64_t n)`
 

@@ -9,6 +9,7 @@
  * INCLUDES
  * ========================================================================== */
 #include <stdint.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C"
@@ -44,6 +45,13 @@ int _write(int file, const char *ptr, int len);
  * @param c Character to transmit.
  */
 void _putchar(char c);
+
+/**
+ * @brief Read a received character from UART0 without blocking.
+ * @param c Destination for the received character.
+ * @return true if a character was read, false if the receive FIFO is empty.
+ */
+bool uart_try_getc(char *c);
 
 /**
  * @brief Transmit a single character on UART0, waiting until it is ready.

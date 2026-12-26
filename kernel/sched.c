@@ -205,6 +205,7 @@ void sched_start(void)
     if (g_pRunningTask != NULL)
     {
         g_pRunningTask->state = TASK_STATE_RUNNING;
+        g_pRunningTask->runStartTicks = timer_get_ticks();
         g_schedulerState = SCHEDULER_STATE_RUNNING;
     }
 
@@ -283,10 +284,17 @@ void sched_reschedule_now(void)
         if (g_pRunningTask != NULL)
         {
             g_pRunningTask->state = TASK_STATE_RUNNING;
+            g_pRunningTask->runStartTicks = now;
         }
         sched_unlock(lockState);
         return;
     }
+
+    if (now >= pPreviousRunningTask->runStartTicks)
+    {
+        pPreviousRunningTask->cpuTimeTicks += now - pPreviousRunningTask->runStartTicks;
+    }
+    pPreviousRunningTask->runStartTicks = now;
 
     if (pPreviousRunningTask->state == TASK_STATE_RUNNING)
     {
@@ -327,6 +335,7 @@ void sched_reschedule_now(void)
 
     task_check_stack_overflow(pNextRunningTask);
     pNextRunningTask->state = TASK_STATE_RUNNING;
+    pNextRunningTask->runStartTicks = now;
     g_pRunningTask = pNextRunningTask;
 
     sched_unlock(lockState);

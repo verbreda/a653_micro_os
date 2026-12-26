@@ -119,6 +119,8 @@ typedef struct TCB_s
     struct TCB_s *pNext;
     uint32_t priority;
     uint64_t wakeTimeTicks;
+    uint64_t cpuTimeTicks;  /**< Cumulative ticks spent running. */
+    uint64_t runStartTicks; /**< Tick count when the task last became running. */
     TaskState_t state;
 } TCB_t, *TaskHandle_t;
 
@@ -218,6 +220,31 @@ void task_check_stack_overflow(TaskHandle_t xTask);
  * executes any floating-point or SIMD instruction.
  */
 void task_uses_fpu(void);
+
+/**
+ * @brief Collect handles for all tasks currently occupying a TCB slot.
+ *
+ * Tasks in TASK_STATE_UNUSED slots are skipped. The caller must provide a
+ * buffer large enough for up to maxTasks entries and must not retain handles
+ * after the corresponding task may be deleted and its slot reused.
+ *
+ * @param pTasks Destination array for task handles.
+ * @param maxTasks Maximum number of handles to store.
+ * @return Number of task handles written to pTasks.
+ */
+size_t task_get_all(TaskHandle_t *pTasks, size_t maxTasks);
+
+/**
+ * @brief Get the cumulative CPU time a task has run for, in timer ticks.
+ *
+ * For the currently running task, time elapsed since it last started is
+ * included. The tick count can be converted to milliseconds using
+ * CONFIG_TICK_RATE_HZ.
+ *
+ * @param xTask Task handle to query.
+ * @return CPU time in ticks, or 0 for a NULL or unused task.
+ */
+uint64_t task_get_cpu_time_ticks(TaskHandle_t xTask);
 
 /**
  * @brief Stack-overflow hook called when task_check_stack_overflow() detects

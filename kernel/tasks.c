@@ -13,6 +13,7 @@
 #include "port.h"
 #include "sched.h"
 #include "sched_internal.h"
+#include "timer.h"
 #include "uart.h"
 
 /* ==========================================================================
@@ -116,6 +117,8 @@ TaskHandle_t task_create(const char *name, uint32_t prio, TaskFunction_t pxTaskC
     pNewTask->pNext = NULL;
     pNewTask->priority = prio;
     pNewTask->wakeTimeTicks = 0;
+    pNewTask->cpuTimeTicks = 0;
+    pNewTask->runStartTicks = 0;
     pNewTask->state = TASK_STATE_READY;
 
     for (size_t i = 0; i < configMAX_TASK_NAME_LEN; i++)
@@ -318,6 +321,51 @@ void task_check_stack_overflow(TaskHandle_t xTask)
 void task_uses_fpu(void)
 {
     ullPortTaskHasFPUContext = 1;
+}
+
+size_t task_get_all(TaskHandle_t *pTasks, size_t maxTasks)
+{
+    if (pTasks == NULL)
+    {
+        return 0U;
+    }
+
+    uint64_t lockState = sched_lock();
+    size_t count = 0U;
+
+    for (size_t i = 0; (i < CONFIG_MAX_TASKS) && (count < maxTasks); i++)
+    {
+        if (g_tasks[i].state != TASK_STATE_UNUSED)
+        {
+            pTasks[count++] = &g_tasks[i];
+        }
+    }
+
+    sched_unlock(lockState);
+    return count;
+}
+
+uint64_t task_get_cpu_time_ticks(TaskHandle_t xTask)
+{
+    if ((xTask == NULL) || (xTask->state == TASK_STATE_UNUSED))
+    {
+        return 0ULL;
+    }
+
+    uint64_t lockState = sched_lock();
+    uint64_t ticks = xTask->cpuTimeTicks;
+
+    if ((xTask == g_pRunningTask) && (xTask->state == TASK_STATE_RUNNING))
+    {
+        uint64_t now = timer_get_ticks();
+        if (now >= xTask->runStartTicks)
+        {
+            ticks += now - xTask->runStartTicks;
+        }
+    }
+
+    sched_unlock(lockState);
+    return ticks;
 }
 
 __attribute__((weak)) void task_stack_overflow_hook(TaskHandle_t xTask, char *pcTaskName)
