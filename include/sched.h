@@ -5,6 +5,7 @@
  * INCLUDES
  * ========================================================================== */
 #include <stdint.h>
+#include <stdbool.h>
 #include "task.h"
 
 #ifdef __cplusplus
@@ -17,22 +18,27 @@ extern "C"
  * ========================================================================== */
 /**
  * @brief Initialize the scheduler data structures and create the idle task.
+ * @return 0 on success, -1 if the scheduler is already initialized or the
+ *         idle task could not be created.
  */
-void SchedulerInit(void);
+int SchedulerInit(void);
 
 /**
- * @brief Restore the context of the selected task and start execution.
- *
- * Implemented in portASM.S; does not return.
+ * @brief Check whether the scheduler has been initialized.
  */
-extern void StartFirstTask(void);
+bool SchedulerIsInitialized(void);
+
+/**
+ * @brief Return the current running task name, or "(none)" before start.
+ */
+const char *SchedulerCurrentTaskName(void);
 
 /**
  * @brief Select the highest-priority ready task and start the scheduler.
  *
  * Does not return.
  */
-void SchedulerStart(void);
+void SchedulerStart(void) __attribute__((noreturn));
 
 /**
  * @brief Request a context switch at the next scheduling point.
@@ -64,10 +70,10 @@ int SchedCheckBlockedTasks(void);
 void SchedShow(void);
 
 /**
- * @brief Add a task to the ready queue.
- * @param pTask Task control block to add.
+ * @brief Block the current task until an absolute time in ticks.
+ * @param wakeTimeTicks Absolute time, from GetTicks(), at which to wake.
  */
-void SchedulerAddTask(struct TCB_s *pTask);
+void SchedSleepUntilTicks(uint64_t wakeTimeTicks);
 
 /**
  * @brief Block the current task until an absolute time in milliseconds.

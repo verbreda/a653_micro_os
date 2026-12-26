@@ -2,14 +2,24 @@
  * INCLUDES
  * ========================================================================== */
 #include "exception.h"
-#include "uart.h"
+#include "aarch64.h"
 #include "board.h"
 #include "gic.h"
+#include "panic.h"
+#include "sched.h"
 #include "timer.h"
 
 /* ==========================================================================
  * DEFINITIONS
  * ========================================================================== */
+static void PanicWithExceptionInfo(const char *name)
+{
+    panic("%s: ESR_EL1=0x%llx ELR_EL1=0x%llx FAR_EL1=0x%llx SPSR_EL1=0x%llx task=%s", name,
+          (unsigned long long)raw_read_esr_el1(), (unsigned long long)raw_read_elr_el1(),
+          (unsigned long long)raw_read_far_el1(), (unsigned long long)raw_read_spsr_el1(),
+          SchedulerCurrentTaskName());
+}
+
 void IRQInterrupt(void)
 {
     irq_no irq;
@@ -29,30 +39,15 @@ void IRQInterrupt(void)
 
 void FIQInterrupt(void)
 {
-    uart_puts("FIQ Interrupt\r\n");
-    for (;;)
-    {
-        /* Idle the CPU after reporting the fatal FIQ. */
-        __asm__ volatile("wfi");
-    }
+    PanicWithExceptionInfo("FIQ exception");
 }
 
 void SynchronousInterrupt(void)
 {
-    uart_puts("Synchronous Interrupt\r\n");
-    for (;;)
-    {
-        /* Idle the CPU after reporting the fatal synchronous fault. */
-        __asm__ volatile("wfi");
-    }
+    PanicWithExceptionInfo("Synchronous exception");
 }
 
 void SErrorInterrupt(void)
 {
-    uart_puts("SError Interrupt\r\n");
-    for (;;)
-    {
-        /* Idle the CPU after reporting the fatal SError. */
-        __asm__ volatile("wfi");
-    }
+    PanicWithExceptionInfo("SError exception");
 }

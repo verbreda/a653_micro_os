@@ -2,13 +2,14 @@
  * INCLUDES
  * ========================================================================== */
 #include "uart.h"
+#include "board.h"
 #include "task.h"
 
 /* ==========================================================================
  * VARIABLES
  * ========================================================================== */
-static volatile unsigned int *const UART0DR = (unsigned int *)0x09000000;
-static volatile unsigned int *const UART0FR = (unsigned int *)0x09000018;
+static volatile unsigned int *const UART0DR = (unsigned int *)QEMU_VIRT_UART0_DR;
+static volatile unsigned int *const UART0FR = (unsigned int *)QEMU_VIRT_UART0_FR;
 
 /* ==========================================================================
  * DEFINITIONS

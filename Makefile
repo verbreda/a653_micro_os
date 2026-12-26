@@ -6,9 +6,9 @@ CPU=cortex-a53
 GIC_VERSION ?= 2
 
 ifeq ($(GIC_VERSION),2)
-GIC_SOURCE := ./gic_v2.c
+GIC_SOURCE := drivers/gic_v2.c
 else ifeq ($(GIC_VERSION),3)
-GIC_SOURCE := ./gic_v3.c
+GIC_SOURCE := drivers/gic_v3.c
 else
 $(error Unsupported GIC_VERSION '$(GIC_VERSION)': expected 2 or 3)
 endif
@@ -19,6 +19,8 @@ LD = ${CROSS}-gcc
 OBJDUMP = ${CROSS}-objdump
 QEMU ?= qemu-system-aarch64
 PYTHON ?= python3
+HOST_CC ?= cc
+HOST_CFLAGS ?= -Wall -Wextra -Werror -Iinclude -Ikernel
 
 DEFINES = -DPRINTF_INCLUDE_CONFIG_H -DDEBUG -DGIC_VERSION=${GIC_VERSION}
 
@@ -27,7 +29,7 @@ ARCH_FLAGS = -mcpu=${CPU}+fp+simd -mabi=lp64 -mstrict-align \
 
 CFLAGS = ${DEFINES} ${ARCH_FLAGS} \
 	-ffreestanding -nostdlib -nostartfiles \
-	-Wall \
+	-Wall -Wextra \
 	-g \
 	-O0 \
 	-Wno-int-to-pointer-cast \
@@ -49,13 +51,22 @@ LFLAGS = -nostdlib -static -nostartfiles -no-pie \
 
 LIBS = -lgcc
 
-INCLUDES = -I.
+INCLUDES = -Iinclude -Ikernel -Iarch/aarch64 -Idrivers -Iplatform/qemu_virt \
+	-Ilib/printf -Iapp -I.
 
-SRC_DIR=.
+SRC_DIRS := app arch drivers kernel lib platform
 BUILD_DIR=./build
+CLANG_FORMAT ?= clang-format
+CPPCHECK ?= cppcheck
+CPPCHECK_FLAGS := --enable=warning,performance,portability --error-exitcode=1 \
+	--suppress=missingIncludeSystem --suppress=preprocessorErrorDirective \
+	--suppress=normalCheckLevelMaxBranches --quiet -DGIC_VERSION=2 \
+	-Iinclude -Ikernel -Iarch/aarch64 -Idrivers -Iplatform/qemu_virt -Ilib/printf -Iapp
 
-SRCS := $(shell find $(SRC_DIR) -name "*.cpp" -or -name "*.c" -or -name "*.S")
-SRCS := $(filter-out ./gic_v2.c ./gic_v3.c,$(SRCS)) $(GIC_SOURCE)
+SRCS := $(shell find $(SRC_DIRS) -name "*.cpp" -or -name "*.c" -or -name "*.S")
+SRCS := $(filter-out drivers/gic_v2.c drivers/gic_v3.c,$(SRCS)) $(GIC_SOURCE)
+FORMAT_FILES := $(shell find $(SRC_DIRS) include -type f \( -name "*.c" -o -name "*.h" \) | sort)
+HOST_TEST := $(BUILD_DIR)/host/test_task_queue
 OBJS := $(SRCS:%=$(BUILD_DIR)/%.o)
 DEPFILES := $(OBJS:.o=.d)
 
@@ -70,19 +81,29 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 $(BUILD_DIR)/%.S.o: %.S | $(BUILD_DIR)
+	@mkdir -p $(dir $@)
 	$(CC) ${CFLAGS} ${INCLUDES} -c $< -o $@
 
 $(BUILD_DIR)/%.c.o: %.c | $(BUILD_DIR)
+	@mkdir -p $(dir $@)
 	$(CC) ${CFLAGS} ${INCLUDES} -c $< -o $@
 
 $(BUILD_DIR)/%.cpp.o: %.cpp | $(BUILD_DIR)
+	@mkdir -p $(dir $@)
 	$(CC) ${CPPFLAGS} ${INCLUDES} -c $< -o $@
 
 run:
 	$(MAKE) $(BUILD_DIR)/$(IMAGE)
 	$(QEMU) -machine ${MACHINE},gic-version=$(GIC_VERSION) -cpu ${CPU} -m 1G -serial stdio -nographic -nodefaults -kernel $(BUILD_DIR)/$(IMAGE)
 
-test: test-gic2 test-gic3
+test: test-host test-gic2 test-gic3
+
+test-host: $(HOST_TEST)
+	$(HOST_TEST)
+
+$(HOST_TEST): tests/test_task_queue.c kernel/task_queue.c kernel/task_queue.h include/task.h include/config.h | $(BUILD_DIR)
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(HOST_CFLAGS) tests/test_task_queue.c kernel/task_queue.c -o $@
 
 test-gic2:
 	$(MAKE) BUILD_DIR=build/gic2 GIC_VERSION=2
@@ -104,6 +125,18 @@ connect_debug:
 clean:
 	rm -rf $(BUILD_DIR)/*
 
-.PHONY: all run test test-gic2 test-gic3 debug connect_debug clean
+format:
+	$(CLANG_FORMAT) -i $(FORMAT_FILES)
+
+format-check:
+	$(CLANG_FORMAT) --dry-run --Werror $(FORMAT_FILES)
+
+cppcheck:
+	$(CPPCHECK) $(CPPCHECK_FLAGS) $(SRC_DIRS)
+
+lint: format-check cppcheck
+
+.PHONY: all run test test-host test-gic2 test-gic3 debug connect_debug clean format \
+	format-check cppcheck lint
 
 -include $(DEPFILES)

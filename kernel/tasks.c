@@ -4,7 +4,11 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "task.h"
+#include "config.h"
+#include "panic.h"
+#include "port.h"
 #include "sched.h"
+#include "sched_internal.h"
 #include "uart.h"
 
 /* ==========================================================================
@@ -29,19 +33,9 @@
 #define INITIAL_FRAME_X0_INDEX 100u
 
 /* ==========================================================================
- * TYPES
- * ========================================================================== */
-enum
-{
-    TASK_TABLE_SIZE = 16
-};
-
-/* ==========================================================================
  * VARIABLES
  * ========================================================================== */
-static struct TCB_s g_tasks[TASK_TABLE_SIZE];
-
-extern struct TCB_s *g_pRunningTask;
+static struct TCB_s g_tasks[CONFIG_MAX_TASKS];
 
 /* Interrupt nesting count, maintained by portASM.S. */
 volatile uint64_t ullPortInterruptNesting = 0;
@@ -57,18 +51,7 @@ volatile uint64_t ullPortTaskHasFPUContext = 0;
  * ========================================================================== */
 static void TaskExitTrap(void)
 {
-    DISABLE_INTERRUPTS();
-    uart_puts("ERROR: Task returned from entry point: ");
-    if (g_pRunningTask != NULL)
-    {
-        uart_puts(g_pRunningTask->pcTaskName);
-    }
-    uart_puts("\r\n");
-
-    for (;;)
-    {
-        __asm__ volatile("wfi" ::: "memory");
-    }
+    panic("task returned from entry point: %s", SchedulerCurrentTaskName());
 }
 
 StackType_t *InitializeStack(StackType_t *pxTopOfStack, TaskFunction_t pxTaskCode,
@@ -98,7 +81,8 @@ TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t pxTaskCo
                         void *pvParameters, StackType_t *const puxStackBuffer,
                         const configSTACK_DEPTH_TYPE uxStackDepth)
 {
-    if (pxTaskCode == NULL || puxStackBuffer == NULL || uxStackDepth < TASK_MIN_STACK_WORDS)
+    if (!SchedulerIsInitialized() || pxTaskCode == NULL || puxStackBuffer == NULL ||
+        uxStackDepth < TASK_MIN_STACK_WORDS)
     {
         return NULL;
     }
@@ -106,7 +90,7 @@ TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t pxTaskCo
     uint64_t lockState = SchedLock();
 
     TaskHandle_t pNewTask = NULL;
-    for (size_t i = 0; i < TASK_TABLE_SIZE; i++)
+    for (size_t i = 0; i < CONFIG_MAX_TASKS; i++)
     {
         if (g_tasks[i].state == TASK_STATE_UNUSED)
         {
@@ -127,7 +111,7 @@ TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t pxTaskCo
     pNewTask->pPrev = NULL;
     pNewTask->pNext = NULL;
     pNewTask->priority = prio;
-    pNewTask->wakeTimeMS = 0;
+    pNewTask->wakeTimeTicks = 0;
     pNewTask->state = TASK_STATE_READY;
 
     for (size_t i = 0; i < configMAX_TASK_NAME_LEN; i++)
@@ -157,14 +141,148 @@ TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t pxTaskCo
 
     pNewTask->pxTopOfStack = InitializeStack(pxTopOfStack, pxTaskCode, pvParameters);
 
-    SchedulerAddTask(pNewTask);
+    (void)SchedulerAddTask(pNewTask);
 
     SchedUnlock(lockState);
 
     return pNewTask;
 }
 
-/*-----------------------------------------------------------*/
+void TaskDelete(TaskHandle_t xTask)
+{
+    KERNEL_ASSERT(SchedulerIsInitialized(), "TaskDelete before SchedulerInit");
+
+    TaskHandle_t target = (xTask != NULL) ? xTask : g_pRunningTask;
+    if (target == NULL)
+    {
+        return;
+    }
+
+    uint64_t lockState = SchedLock();
+
+    if (target->state == TASK_STATE_UNUSED || SchedulerIsIdleTask(target))
+    {
+        SchedUnlock(lockState);
+        return;
+    }
+
+    bool self = (target == g_pRunningTask);
+
+    if (self)
+    {
+        target->state = TASK_STATE_UNUSED;
+        target->wakeTimeTicks = 0;
+        SchedUnlock(lockState);
+
+        SchedYield();
+
+        /* A deleted task must never be resumed. */
+        halt();
+    }
+
+    SchedulerRemoveTask(target);
+    target->state = TASK_STATE_UNUSED;
+    target->wakeTimeTicks = 0;
+    target->pxTopOfStack = NULL;
+
+    SchedUnlock(lockState);
+}
+
+void TaskDeleteSelf(void)
+{
+    TaskDelete(NULL);
+}
+
+void TaskSuspend(TaskHandle_t xTask)
+{
+    KERNEL_ASSERT(SchedulerIsInitialized(), "TaskSuspend before SchedulerInit");
+
+    TaskHandle_t target = (xTask != NULL) ? xTask : g_pRunningTask;
+    if (target == NULL)
+    {
+        return;
+    }
+
+    uint64_t lockState = SchedLock();
+
+    if (target->state == TASK_STATE_UNUSED || target->state == TASK_STATE_SUSPENDED ||
+        SchedulerIsIdleTask(target))
+    {
+        SchedUnlock(lockState);
+        return;
+    }
+
+    bool self = (target == g_pRunningTask);
+
+    if (self)
+    {
+        target->state = TASK_STATE_SUSPENDED;
+        target->wakeTimeTicks = 0;
+        SchedUnlock(lockState);
+
+        SchedYield();
+        return;
+    }
+
+    SchedulerRemoveTask(target);
+    target->state = TASK_STATE_SUSPENDED;
+    target->wakeTimeTicks = 0;
+
+    SchedUnlock(lockState);
+}
+
+void TaskResume(TaskHandle_t xTask)
+{
+    if (xTask == NULL)
+    {
+        return;
+    }
+
+    KERNEL_ASSERT(SchedulerIsInitialized(), "TaskResume before SchedulerInit");
+
+    bool needYield = false;
+    uint64_t lockState = SchedLock();
+
+    if (xTask->state == TASK_STATE_SUSPENDED)
+    {
+        xTask->wakeTimeTicks = 0;
+        needYield = SchedulerAddTask(xTask);
+    }
+
+    SchedUnlock(lockState);
+
+    if (needYield && ullPortInterruptNesting == 0)
+    {
+        SchedYield();
+    }
+}
+
+void TaskSetPriority(TaskHandle_t xTask, uint32_t prio)
+{
+    KERNEL_ASSERT(SchedulerIsInitialized(), "TaskSetPriority before SchedulerInit");
+
+    TaskHandle_t target = (xTask != NULL) ? xTask : g_pRunningTask;
+    if (target == NULL)
+    {
+        return;
+    }
+
+    bool needYield = false;
+    uint64_t lockState = SchedLock();
+
+    if (target->state != TASK_STATE_UNUSED)
+    {
+        target->priority = prio;
+        needYield = SchedulerPriorityChanged(target);
+    }
+
+    SchedUnlock(lockState);
+
+    if (needYield && ullPortInterruptNesting == 0)
+    {
+        SchedYield();
+    }
+}
 
 void TaskCheckStackOverflow(TaskHandle_t xTask)
 {
@@ -202,30 +320,27 @@ __attribute__((weak)) void vApplicationStackOverflowHook(TaskHandle_t xTask, cha
 {
     (void)xTask;
 
-    DISABLE_INTERRUPTS();
-    uart_puts("ERROR: Stack overflow in task: ");
-    if (pcTaskName != NULL)
-    {
-        uart_puts(pcTaskName);
-    }
-    uart_puts("\r\n");
-
-    for (;;)
-    {
-        __asm__ volatile("wfi" ::: "memory");
-    }
+    panic("stack overflow in task: %s", (pcTaskName != NULL) ? pcTaskName : "(null)");
 }
-
-/*-----------------------------------------------------------*/
 
 void EnterCritical(void)
 {
+#if CONFIG_ENABLE_ASSERTIONS
+    uint64_t daif;
+    __asm__ volatile("mrs %0, daif" : "=r"(daif));
+    KERNEL_ASSERT((daif & (1ULL << 7)) == 0ULL,
+                  "EnterCritical called with interrupts already masked");
+    KERNEL_ASSERT(ullPortInterruptNesting == 0ULL, "EnterCritical called from interrupt context");
+#endif
+
     DISABLE_INTERRUPTS();
     ullCriticalNesting++;
 }
 
 void ExitCritical(void)
 {
+    KERNEL_ASSERT(ullCriticalNesting > 0ULL, "ExitCritical without matching EnterCritical");
+
     if (ullCriticalNesting > 0)
     {
         ullCriticalNesting--;

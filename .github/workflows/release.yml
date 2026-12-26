@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install AArch64 toolchain and QEMU
         run: |
@@ -49,7 +49,16 @@ jobs:
             README.md \
             TODO.md \
             Makefile \
-            linker.ld
+            linker.ld \
+            docs \
+            include \
+            kernel \
+            arch \
+            drivers \
+            platform \
+            lib \
+            app \
+            tests
           (cd dist && sha256sum *.elf *.list *.tar.gz > SHA256SUMS.txt)
 
       - name: Publish GitHub release

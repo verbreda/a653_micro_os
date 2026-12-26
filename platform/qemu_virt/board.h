@@ -35,6 +35,10 @@ extern "C"
 
 #define TIMER_IRQ (27) /** Timer IRQ  */
 
+#define QEMU_VIRT_UART0_BASE (0x09000000UL)
+#define QEMU_VIRT_UART0_DR (QEMU_VIRT_UART0_BASE + 0x000UL)
+#define QEMU_VIRT_UART0_FR (QEMU_VIRT_UART0_BASE + 0x018UL)
+
 #ifdef __cplusplus
 }
 #endif

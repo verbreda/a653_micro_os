@@ -23,9 +23,11 @@ typedef void (*TickHandler_t)(void);
  * PROTOTYPES
  * ========================================================================== */
 /**
- * @brief Initialize the GIC and start the periodic virtual timer.
+ * @brief Start the periodic architected virtual timer.
  *
- * Leaves CPU interrupts masked; the first task starts with them unmasked.
+ * Requires platform_init() to have initialized the interrupt controller.
+ * Programs CNTV_CVAL_EL0 for the configured tick rate and leaves CPU
+ * interrupts masked; the first task starts with them unmasked.
  */
 void TimerStart(void);
 

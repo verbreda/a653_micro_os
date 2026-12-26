@@ -14,7 +14,7 @@ Prioritized list of remaining bugs and suggested improvements for
 
 ## P0 — Critical correctness
 
-1. [ ] **Avoid tick catch-up storms after long interrupt masking.**
+1. [x] **Avoid tick catch-up storms after long interrupt masking.**
    `timer_handler()` advances `CNTV_CVAL_EL0` by one period from the previous
    compare value. After a long critical section or IRQ-masked region, the
    next compare value can already be in the past, causing back-to-back timer
@@ -22,7 +22,7 @@ Prioritized list of remaining bugs and suggested improvements for
    account for them in one interrupt or clamp the next deadline relative to
    `CNTVCT_EL0`.
 
-2. [ ] **Make `SchedulerInit()` safe against double initialization and creation order.**
+2. [x] **Make `SchedulerInit()` safe against double initialization and creation order.**
    Calling `SchedulerInit()` resets the ready/blocked queues and creates a
    second idle task without clearing existing TCB states or guarding against
    repeated initialization. Creating tasks before `SchedulerInit()` also lets
@@ -30,7 +30,7 @@ Prioritized list of remaining bugs and suggested improvements for
    state once, and return an error if initialization is repeated or APIs are
    called out of order.
 
-3. [ ] **Validate scheduler API usage from invalid contexts.**
+3. [x] **Validate scheduler API usage from invalid contexts.**
    Blocking/yielding inside critical sections, calling `EnterCritical()` from
    an ISR, or calling task-only APIs before the scheduler starts can produce
    hangs or inconsistent state. Add assertions/guards for:
@@ -55,7 +55,7 @@ Prioritized list of remaining bugs and suggested improvements for
    accuracy. Implement FreeRTOS-style priority masking and save/restore the
    priority mask per task.
 
-6. [ ] **Make task table capacity configurable and checked consistently.**
+6. [x] **Make task table capacity configurable and checked consistently.**
     The fixed `g_tasks[16]` array includes the idle task and silently rejects
     additional tasks via `TaskCreate()` returning `NULL`. Define a
     `configMAX_TASKS` constant, document that one slot is reserved for idle,
@@ -69,7 +69,7 @@ Prioritized list of remaining bugs and suggested improvements for
     `uart_putc()` loops forever waiting for the PL011 TX FIFO flag. Add a
     bounded retry/timeout and a diagnostic path for a stalled UART.
 
-8. [ ] **Add configurable time slicing and tick configuration.**
+8. [x] **Add configurable time slicing and tick configuration.**
     Time slicing is hard-coded to every 100 ticks in `timer_handler()`.
     Expose `configUSE_TIME_SLICING`/`configTIME_SLICE_TICKS`, and make the
     relationship between tick rate and millisecond conversion explicit and

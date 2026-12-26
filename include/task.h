@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -39,14 +40,9 @@ extern "C"
     __asm volatile("DSB SY");                                                                      \
     __asm volatile("ISB SY");
 
-#define configMAX_TASK_NAME_LEN 32
-
-#ifndef configTICK_RATE_HZ
-#define configTICK_RATE_HZ 1000
-#endif
-
-/** Minimum task stack depth in StackType_t words (2 KiB). */
-#define TASK_MIN_STACK_WORDS 256u
+#define configMAX_TASK_NAME_LEN CONFIG_MAX_TASK_NAME_LEN
+#define configTICK_RATE_HZ CONFIG_TICK_RATE_HZ
+#define TASK_MIN_STACK_WORDS CONFIG_MIN_STACK_WORDS
 
 #define configSTACK_DEPTH_TYPE StackType_t
 
@@ -80,6 +76,7 @@ extern "C"
 /* ==========================================================================
  * TYPES
  * ========================================================================== */
+/** @brief Scheduler tick count type. */
 typedef uint64_t TickType_t;
 
 /**
@@ -88,6 +85,7 @@ typedef uint64_t TickType_t;
  */
 typedef void (*TaskFunction_t)(void *);
 
+/** @brief Task stack word type and context-frame element type. */
 typedef uint64_t StackType_t;
 
 /**
@@ -98,10 +96,13 @@ typedef enum
     TASK_STATE_UNUSED = 0, /**< TCB slot is free and can be reused. */
     TASK_STATE_READY,      /**< Task is on the ready queue. */
     TASK_STATE_RUNNING,    /**< Task is currently selected to run. */
-    TASK_STATE_BLOCKED,    /**< Task is sleeping until wakeTimeMS. */
+    TASK_STATE_BLOCKED,    /**< Task is sleeping until wakeTimeTicks. */
     TASK_STATE_SUSPENDED   /**< Task is suspended and not queued. */
 } TaskState_t;
 
+/**
+ * @brief Task control block.
+ */
 typedef struct TCB_s
 {
     volatile StackType_t *pxTopOfStack; /**< Saved SP/TOP OF STACK. MUST BE FIRST. */
@@ -113,7 +114,7 @@ typedef struct TCB_s
     struct TCB_s *pPrev;
     struct TCB_s *pNext;
     uint32_t priority;
-    uint64_t wakeTimeMS;
+    uint64_t wakeTimeTicks;
     TaskState_t state;
 } TCB_t, *TaskHandle_t;
 
@@ -135,8 +136,9 @@ typedef struct TCB_s
  * @param puxStackBuffer Caller-provided stack buffer (StackType_t words).
  * @param uxStackDepth Size of the stack buffer in StackType_t words; must be
  *        at least TASK_MIN_STACK_WORDS.
- * @return Pointer to the new task's TCB, or NULL on invalid arguments or if
- *         no TCB slot is free.
+ * Returns NULL if called before SchedulerInit(), for invalid arguments, or if
+ * all CONFIG_MAX_TASKS slots are in use.
+ * @return Pointer to the new task's TCB, or NULL on failure.
  */
 TaskHandle_t TaskCreate(const char *name, uint32_t prio, TaskFunction_t pxTaskCode,
                         void *pvParameters, StackType_t *const puxStackBuffer,
@@ -217,8 +219,8 @@ void TaskUsesFPU(void);
  * @brief Stack-overflow hook called when TaskCheckStackOverflow() detects
  *        corruption in a task stack.
  *
- * The default implementation in tasks.c is weak and prints the task name
- * before halting. Applications may override it.
+ * The default implementation in tasks.c is weak, reports the task name
+ * through panic(), and halts the CPU. Applications may override it.
  *
  * @param xTask Task whose stack overflowed.
  * @param pcTaskName Name of the offending task.
@@ -234,13 +236,6 @@ void EnterCritical(void);
  * @brief Exit a critical section, unmasking IRQs when nesting reaches zero.
  */
 void ExitCritical(void);
-
-/**
- * @brief Select the next task to run and update the running task pointer.
- *
- * Called from the context-switch handler with interrupts masked.
- */
-void RescheduleNow(void);
 
 #ifdef __cplusplus
 }

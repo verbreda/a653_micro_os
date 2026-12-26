@@ -83,6 +83,26 @@ uint64_t raw_read_cntv_cval_el0(void);
  */
 void raw_write_cntv_cval_el0(uint64_t cntv_cval_el0);
 
+/**
+ * @brief Read the exception syndrome register (ESR_EL1).
+ */
+uint64_t raw_read_esr_el1(void);
+
+/**
+ * @brief Read the exception link register (ELR_EL1).
+ */
+uint64_t raw_read_elr_el1(void);
+
+/**
+ * @brief Read the fault address register (FAR_EL1).
+ */
+uint64_t raw_read_far_el1(void);
+
+/**
+ * @brief Read the saved program status register (SPSR_EL1).
+ */
+uint64_t raw_read_spsr_el1(void);
+
 #ifdef __cplusplus
 }
 #endif

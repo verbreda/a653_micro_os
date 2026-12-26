@@ -2,16 +2,19 @@
  * INCLUDES
  * ========================================================================== */
 #include <stdint.h>
-#include "timer.h"
+#include "config.h"
+#include "panic.h"
+#include "platform.h"
 #include "printf.h"
-#include "task.h"
 #include "sched.h"
+#include "task.h"
+#include "timer.h"
 #include "uart.h"
 
 /* ==========================================================================
  * MACROS
  * ========================================================================== */
-#define STACK_DEPTH 0x500u
+#define STACK_DEPTH CONFIG_DEFAULT_TASK_STACK_WORDS
 
 /* ==========================================================================
  * VARIABLES
@@ -67,20 +70,40 @@ void task3(void *pvParameters)
     }
 }
 
+static int app_create_tasks(void)
+{
+    if (TaskCreate("Task1", 1, task1, NULL, task1Stack, STACK_DEPTH) == NULL)
+    {
+        return -1;
+    }
+    if (TaskCreate("Task2", 2, task2, NULL, task2Stack, STACK_DEPTH) == NULL)
+    {
+        return -1;
+    }
+    if (TaskCreate("Task3", 3, task3, NULL, task3Stack, STACK_DEPTH) == NULL)
+    {
+        return -1;
+    }
+    return 0;
+}
+
 int main(void)
 {
-    SchedulerInit();
+    platform_init();
 
-    TaskCreate("Task1", 1, task1, NULL, task1Stack, STACK_DEPTH);
-    TaskCreate("Task2", 2, task2, NULL, task2Stack, STACK_DEPTH);
-    TaskCreate("Task3", 3, task3, NULL, task3Stack, STACK_DEPTH);
+    if (SchedulerInit() != 0)
+    {
+        panic("SchedulerInit failed");
+    }
+
+    if (app_create_tasks() != 0)
+    {
+        panic("failed to create application tasks");
+    }
 
     SchedShow();
     TimerStart();
     SchedulerStart();
 
-    /* Should never get here. */
-    printf("ERROR: something went wrong\r\n");
-
-    return 0;
+    panic("scheduler returned unexpectedly");
 }

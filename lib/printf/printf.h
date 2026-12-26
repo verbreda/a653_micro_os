@@ -82,7 +82,18 @@ int printf_(const char *format, ...);
 int sprintf_(char *buffer, const char *format, ...);
 
 /**
- * Tiny snprintf/vsnprintf implementation
+ * Tiny snprintf implementation.
+ * \param buffer A pointer to the buffer where to store the formatted string
+ * \param count The maximum number of characters to store in the buffer, including a terminating null character
+ * \param format A string that specifies the format of the output
+ * \return The number of characters that COULD have been written into the buffer, not counting the terminating
+ *         null character. A value equal or larger than count indicates truncation. Only when the returned value
+ *         is non-negative and less than count, the string has been completely written.
+ */
+int snprintf_(char *buffer, size_t count, const char *format, ...);
+
+/**
+ * Tiny vsnprintf implementation.
  * \param buffer A pointer to the buffer where to store the formatted string
  * \param count The maximum number of characters to store in the buffer, including a terminating null character
  * \param format A string that specifies the format of the output
@@ -91,7 +102,6 @@ int sprintf_(char *buffer, const char *format, ...);
  *         null character. A value equal or larger than count indicates truncation. Only when the returned value
  *         is non-negative and less than count, the string has been completely written.
  */
-int snprintf_(char *buffer, size_t count, const char *format, ...);
 int vsnprintf_(char *buffer, size_t count, const char *format, va_list va);
 
 /**

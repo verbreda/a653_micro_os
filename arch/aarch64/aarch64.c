@@ -88,3 +88,35 @@ void raw_write_cntv_cval_el0(uint64_t cntv_cval_el0)
 {
     __asm__ __volatile__("msr CNTV_CVAL_EL0, %0\n\t" : : "r"(cntv_cval_el0) : "memory");
 }
+
+uint64_t raw_read_esr_el1(void)
+{
+    uint64_t esr_el1;
+
+    __asm__ __volatile__("mrs %0, ESR_EL1\n\t" : "=r"(esr_el1) : : "memory");
+    return esr_el1;
+}
+
+uint64_t raw_read_elr_el1(void)
+{
+    uint64_t elr_el1;
+
+    __asm__ __volatile__("mrs %0, ELR_EL1\n\t" : "=r"(elr_el1) : : "memory");
+    return elr_el1;
+}
+
+uint64_t raw_read_far_el1(void)
+{
+    uint64_t far_el1;
+
+    __asm__ __volatile__("mrs %0, FAR_EL1\n\t" : "=r"(far_el1) : : "memory");
+    return far_el1;
+}
+
+uint64_t raw_read_spsr_el1(void)
+{
+    uint64_t spsr_el1;
+
+    __asm__ __volatile__("mrs %0, SPSR_EL1\n\t" : "=r"(spsr_el1) : : "memory");
+    return spsr_el1;
+}
