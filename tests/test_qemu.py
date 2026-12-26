@@ -6,8 +6,8 @@
 
 Boots the kernel under QEMU and verifies that:
   * scheduler initialization prints the expected ready-task priority order,
+  * the shell task starts and announces its prompt,
   * the three demo tasks run in priority order on startup,
-  * sleep/scheduling wakeups work across successive timer ticks,
   * no error diagnostic is printed.
 
 The test exits as soon as all expected lines have been observed (or fails on
@@ -24,14 +24,11 @@ import time
 
 EXPECTED_LINES = [
     "Running task: (scheduler not started)",
-    'Ready tasks: "Task3", "Task2", "Task1", "IdleTask",',
-    "Task 3: Seconds 1",
-    "Task 2: Seconds 1",
-    "Task 1: Seconds 1",
-    "Task 1: Seconds 2",
-    "Task 2: Seconds 2",
-    "Task 1: Seconds 3",
-    "Task 3: Seconds 2",
+    'Ready tasks: "Shell", "Task3", "Task1", "Task2", "IdleTask",',
+    "Shell ready. Type 'help' for commands.",
+    "Task 3 started",
+    "Task 1 started",
+    "Task 2 started",
 ]
 
 

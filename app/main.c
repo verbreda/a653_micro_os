@@ -58,7 +58,6 @@ void app_task2(void *pvParameters)
     while (1)
     {
         b++;
-
     }
 }
 
@@ -75,7 +74,6 @@ void app_task3(void *pvParameters)
     {
         c++;
         timer_sleep(1);
-
     }
 }
 

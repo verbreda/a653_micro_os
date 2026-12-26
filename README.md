@@ -400,12 +400,13 @@ git tag v0.1.0
 git push github v0.1.0
 ```
 
-The demo tasks print messages at 1 s, 2 s, and 3 s intervals. The initial
-scheduler dump before the scheduler starts shows `Task3`, `Task2`, `Task1`,
-`IdleTask`, and `Shell` in ready-queue priority order. The shell task prints a
-`shell> ` prompt and supports `help`, `echo <text>`, `ps`, `tasks`, `uptime`,
-and `clear` commands. `ps` lists every active task with its state, priority,
-and cumulative CPU time in milliseconds.
+The demo tasks announce their startup and then run continuously: two busy-spin
+tasks and one that sleeps between iterations, which exercises the per-task CPU
+accounting. The initial scheduler dump before the scheduler starts shows
+`Shell`, `Task3`, `Task1`, `Task2`, and `IdleTask` in ready-queue priority
+order. The shell task prints a `shell> ` prompt and supports `help`,
+`echo <text>`, `ps`, `tasks`, `uptime`, and `clear` commands. `ps` lists every
+active task with its state, priority, and cumulative CPU time in milliseconds.
 
 ---
 
