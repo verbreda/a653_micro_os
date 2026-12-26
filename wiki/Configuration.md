@@ -15,7 +15,7 @@ All kernel tuning values are centralized in `include/config.h`.
 | `CONFIG_MIN_STACK_WORDS` | 256 | Minimum task stack depth in `StackType_t` words |
 | `CONFIG_IDLE_STACK_WORDS` | 512 | Idle task stack depth in words |
 | `CONFIG_DEFAULT_TASK_STACK_WORDS` | 1280 | Default stack size used by the demo application |
-| `CONFIG_TIME_SLICE_TICKS` | 100 | Ticks between time-slice reschedule requests |
+| `CONFIG_TIME_SLICE_TICKS` | 1 | Ticks between time-slice reschedule requests |
 | `CONFIG_ENABLE_ASSERTIONS` | 1 | Enable `KERNEL_ASSERT` lifecycle/context checks |
 
 ## Build-time options

@@ -27,7 +27,7 @@
 #define CONFIG_DEFAULT_TASK_STACK_WORDS 0x500u
 
 /* Timer ticks between time-slice reschedule requests. */
-#define CONFIG_TIME_SLICE_TICKS 100u
+#define CONFIG_TIME_SLICE_TICKS 1u
 
 /* Enable runtime assertions and API lifecycle checks. */
 #ifndef CONFIG_ENABLE_ASSERTIONS

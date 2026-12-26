@@ -19,7 +19,7 @@ prototypes in the project headers include Doxygen-style documentation comments.
 | `CONFIG_MIN_STACK_WORDS` | 256 | Minimum task stack depth |
 | `CONFIG_IDLE_STACK_WORDS` | 512 | Idle task stack depth |
 | `CONFIG_DEFAULT_TASK_STACK_WORDS` | 1280 | Demo/application default stack |
-| `CONFIG_TIME_SLICE_TICKS` | 100 | Ticks between time-slice reschedules |
+| `CONFIG_TIME_SLICE_TICKS` | 1 | Ticks between time-slice reschedules |
 | `CONFIG_ENABLE_ASSERTIONS` | 1 | Enable runtime lifecycle assertions |
 
 ## Startup and lifecycle rules
