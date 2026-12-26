@@ -30,8 +30,12 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
+/* ==========================================================================
+ * INCLUDES
+ * ========================================================================== */
 #include <stdbool.h>
 #include <stdint.h>
+#include <float.h>
 
 #include "printf.h"
 
@@ -42,6 +46,9 @@
 #include "printf_config.h"
 #endif
 
+/* ==========================================================================
+ * MACROS
+ * ========================================================================== */
 // 'ntoa' conversion buffer size, this must be big enough to hold one converted
 // numeric number including padded zeros (dynamically created on stack)
 // default: 32 byte
@@ -93,8 +100,6 @@
 #define PRINTF_SUPPORT_PTRDIFF_T
 #endif
 
-///////////////////////////////////////////////////////////////////////////////
-
 // internal flag definitions
 #define FLAGS_ZEROPAD (1U << 0U)
 #define FLAGS_LEFT (1U << 1U)
@@ -109,11 +114,9 @@
 #define FLAGS_PRECISION (1U << 10U)
 #define FLAGS_ADAPT_EXP (1U << 11U)
 
-// import float.h for DBL_MAX
-#if defined(PRINTF_SUPPORT_FLOAT)
-#include <float.h>
-#endif
-
+/* ==========================================================================
+ * TYPES
+ * ========================================================================== */
 // output function type
 typedef void (*out_fct_type)(char character, void *buffer, size_t idx, size_t maxlen);
 
@@ -124,6 +127,34 @@ typedef struct
     void *arg;
 } out_fct_wrap_type;
 
+/* ==========================================================================
+ * PROTOTYPES
+ * ========================================================================== */
+#if defined(PRINTF_SUPPORT_FLOAT)
+#if defined(PRINTF_SUPPORT_EXPONENTIAL)
+/**
+ * @brief Format a floating-point value in exponential notation.
+ *
+ * Forward declaration so _ftoa can switch to exponential notation for values
+ * larger than PRINTF_MAX_FLOAT.
+ * @param out Output callback.
+ * @param buffer Destination buffer.
+ * @param idx Current write index in the buffer.
+ * @param maxlen Maximum buffer length.
+ * @param value Value to convert.
+ * @param prec Number of digits after the decimal point.
+ * @param width Minimum field width.
+ * @param flags Formatting flags.
+ * @return Updated write index.
+ */
+static size_t _etoa(out_fct_type out, char *buffer, size_t idx, size_t maxlen, double value,
+                    unsigned int prec, unsigned int width, unsigned int flags);
+#endif
+#endif
+
+/* ==========================================================================
+ * DEFINITIONS
+ * ========================================================================== */
 // internal buffer output
 static inline void _out_buffer(char character, void *buffer, size_t idx, size_t maxlen)
 {
@@ -360,26 +391,6 @@ static size_t _ntoa_long_long(out_fct_type out, char *buffer, size_t idx, size_t
 #endif // PRINTF_SUPPORT_LONG_LONG
 
 #if defined(PRINTF_SUPPORT_FLOAT)
-
-#if defined(PRINTF_SUPPORT_EXPONENTIAL)
-/**
- * @brief Format a floating-point value in exponential notation.
- *
- * Forward declaration so _ftoa can switch to exponential notation for values
- * larger than PRINTF_MAX_FLOAT.
- * @param out Output callback.
- * @param buffer Destination buffer.
- * @param idx Current write index in the buffer.
- * @param maxlen Maximum buffer length.
- * @param value Value to convert.
- * @param prec Number of digits after the decimal point.
- * @param width Minimum field width.
- * @param flags Formatting flags.
- * @return Updated write index.
- */
-static size_t _etoa(out_fct_type out, char *buffer, size_t idx, size_t maxlen, double value,
-                    unsigned int prec, unsigned int width, unsigned int flags);
-#endif
 
 // internal ftoa for fixed decimal floating point
 static size_t _ftoa(out_fct_type out, char *buffer, size_t idx, size_t maxlen, double value,
