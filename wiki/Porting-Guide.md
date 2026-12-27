@@ -30,6 +30,8 @@ void gic_eoi(irq_no irq);
 void gic_disable_int(irq_no irq);
 void gic_enable_int(irq_no irq);
 void gic_clear_pending(irq_no irq);
+void gic_set_priority_mask(uint32_t mask);
+uint32_t gic_get_priority_mask(void);
 ```
 
 Select the implementation with `GIC_VERSION`. Only the selected source is
@@ -37,7 +39,7 @@ compiled into the image.
 
 ## 3. UART / console
 
-Provide `uart_lock`, `uart_unlock`, `uart_try_getc`, `uart_putc`, `uart_puthex`,
+Provide `uart_lock`, `uart_unlock`, `uart_try_getc`, `uart_putc`,
 `uart_puts`, `_putchar`, and `_write` matching `drivers/uart.h`. Move device
 addresses from the driver into `board.h`; the QEMU driver uses
 `QEMU_VIRT_UART0_DR` and `QEMU_VIRT_UART0_FR`.

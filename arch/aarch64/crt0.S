@@ -14,28 +14,14 @@
  *
  * The linker script (linker.ld) provides the section-bound symbols used here:
  *   __sbss_start, __sbss_end, __bss_start__, __bss_end__
+ * MMU translation tables live in a separate NOLOAD .mmu_tables section and are
+ * not cleared here.
  *
  * Both BSS sections are zeroed 8 bytes at a time; linker.ld aligns section
  * boundaries to 8/64 bytes, so every address accessed is 8-byte aligned.
  * This file does not preserve registers across _startup because it calls the
  * C entry point as the final step and never returns.
  */
-
-/*
- * Legacy CRT .got2 section placeholder.  The bounds pointers below are kept
- * in a writable section in case a future toolchain setup requires a small
- * GOT-like table; no global constructors are currently run.
- */
-.section ".got2","aw"
-.align 2
-
-/*
- * Legacy libc constructor/destructor hooks.  They are declared for
- * compatibility with toolchains that expect these symbols, but the project
- * does not link libc and does not call them (see the TODOs in _startup).
- */
-.globl __libc_fini_array
-.globl __libc_init_array
 
 .text
 
@@ -58,12 +44,6 @@
 .Lbss_end:
     .quad __bss_end__
 
-
-/*
- * Legacy constant retained from early reference startup code; unused by
- * this project.
- */
-.set APU_PWRCTL, 0xFD5C0090
 
     .globl _startup
 /*
@@ -103,11 +83,6 @@ _startup:
     b        .Lloop_bss
 
 .Lenclbss:
-    /*
-     * Global constructors are not used in this bare-metal C build.
-     * If C++ support is enabled later, call __libc_init_array here.
-     */
-
     /* Provide valid argc/argv values (both zero) to main(). */
     mov      x0, #0
     mov      x1, #0
@@ -122,10 +97,6 @@ _startup:
 .Lhalt:
     wfe
     b        .Lhalt
-
-/* Unreachable legacy label retained from the reference startup file. */
-.Lexit:
-    b        .Lexit
 
 /* Define the size of the _startup function for ELF/debug metadata. */
 .Lstart:

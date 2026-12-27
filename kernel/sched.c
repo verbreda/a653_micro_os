@@ -17,6 +17,7 @@
 #include "task_queue.h"
 #include "timer.h"
 #include "uart.h"
+#include "gic.h"
 
 /* ==========================================================================
  * TYPES
@@ -54,6 +55,66 @@ static void sched_idle_task(void *pvParameters)
     {
         /* Idle waits for the next interrupt instead of busy-spinning. */
         __asm__ volatile("wfi" ::: "memory");
+    }
+}
+
+static void sched_maybe_request_preempt_after_unlock(struct TCB_s *pNewTask, uint64_t previousDaif)
+{
+    /* Only request a yield when IRQs were enabled before the lock and a higher
+     * priority ready task should preempt the currently running one. */
+    bool irqsWereEnabled = ((previousDaif & (1ULL << 7)) == 0ULL);
+    if (!irqsWereEnabled || pNewTask == NULL || g_schedulerState != SCHEDULER_STATE_RUNNING ||
+        g_pRunningTask == NULL)
+    {
+        return;
+    }
+
+    if (g_pRunningTask->state == TASK_STATE_RUNNING &&
+        pNewTask->priority > g_pRunningTask->priority)
+    {
+        sched_reschedule_request();
+    }
+}
+
+static uint64_t sched_saved_critical_nesting(const struct TCB_s *pTask)
+{
+    if (pTask == NULL || pTask->pxTopOfStack == NULL)
+    {
+        return 0ULL;
+    }
+    /* pxTopOfStack points at the start of the saved frame (Q30 slot). */
+    return (uint64_t)pTask->pxTopOfStack[PORT_CONTEXT_FRAME_CRITICAL_INDEX];
+}
+
+static void sched_apply_task_priority_mask(struct TCB_s *pTask)
+{
+    if (pTask == NULL)
+    {
+        gic_set_priority_mask(CONFIG_GIC_PRIORITY_MASK_DEFAULT);
+        return;
+    }
+
+    if (pTask == g_pRunningTask)
+    {
+        /* Current running task uses live nesting count. */
+        if (ullCriticalNesting > 0ULL)
+        {
+            gic_set_priority_mask(CONFIG_GIC_CRITICAL_PRIORITY_MASK);
+        }
+        else
+        {
+            gic_set_priority_mask(pTask->criticalSavedPriorityMask);
+        }
+        return;
+    }
+
+    if (sched_saved_critical_nesting(pTask) > 0ULL)
+    {
+        gic_set_priority_mask(CONFIG_GIC_CRITICAL_PRIORITY_MASK);
+    }
+    else
+    {
+        gic_set_priority_mask(pTask->criticalSavedPriorityMask);
     }
 }
 
@@ -142,14 +203,11 @@ bool sched_add_task(struct TCB_s *pTask)
     task_queue_add(&g_readyQueue, pTask);
 
     /* If the scheduler is already running, a new higher-priority task
-     * should preempt the current one at the next opportunity. */
+     * should preempt the current one at the next safe opportunity. */
     bool needYield = (g_schedulerState == SCHEDULER_STATE_RUNNING) && (g_pRunningTask != NULL) &&
                      (pTask->priority > g_pRunningTask->priority);
-    if (needYield)
-    {
-        sched_reschedule_request();
-    }
 
+    sched_maybe_request_preempt_after_unlock(pTask, lockState);
     sched_unlock(lockState);
     return needYield;
 }
@@ -338,11 +396,16 @@ void sched_reschedule_now(void)
     pNextRunningTask->runStartTicks = now;
     g_pRunningTask = pNextRunningTask;
 
+    /* Apply the selected task's interrupt-priority mask before restoring its
+     * context. This preserves per-task critical-section masking. */
+    sched_apply_task_priority_mask(g_pRunningTask);
+
     sched_unlock(lockState);
 }
 
 void sched_show(void)
 {
+    KERNEL_ASSERT(sched_is_initialized(), "sched_show before sched_init");
     uint64_t uartState = uart_lock();
 
     printf("------------------------------------------------------------\r\n");

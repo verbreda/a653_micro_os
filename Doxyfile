@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# Minimal Doxygen configuration for a653_micro_os public API headers.
+
+PROJECT_NAME           = "a653_micro_os"
+OUTPUT_DIRECTORY       = build/docs
+INPUT                  = README.md NOTICE.md docs/architecture.md docs/porting.md docs/api.md include kernel/port.h drivers/gic.h drivers/uart.h
+FILE_PATTERNS          = *.h *.md
+RECURSIVE              = NO
+EXTRACT_ALL            = NO
+EXTRACT_STATIC         = NO
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+QUIET                  = YES
+GENERATE_LATEX         = NO
+GENERATE_HTML          = YES
+MARKDOWN_SUPPORT       = YES
+USE_MDFILE_AS_MAINPAGE = README.md

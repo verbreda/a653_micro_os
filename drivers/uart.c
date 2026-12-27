@@ -89,25 +89,6 @@ void uart_putc(const char c)
     uart_unlock(state);
 }
 
-void uart_puthex(uint64_t n)
-{
-    const char *hexdigits = "0123456789ABCDEF";
-    uint64_t state = uart_lock();
-
-    uart_putc_unlocked('0');
-    uart_putc_unlocked('x');
-    for (int i = 60; i >= 0; i -= 4)
-    {
-        uart_putc_unlocked(hexdigits[(n >> i) & 0xf]);
-        if (i == 32)
-        {
-            uart_putc_unlocked(' ');
-        }
-    }
-
-    uart_unlock(state);
-}
-
 void uart_puts(const char *s)
 {
     if (s == NULL)

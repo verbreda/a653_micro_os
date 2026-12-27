@@ -44,6 +44,11 @@ def parse_args():
         help="GIC version passed to QEMU (2 or 3)",
     )
     parser.add_argument("--timeout", type=float, default=15.0, help="timeout in seconds")
+    parser.add_argument(
+        "--secure",
+        action="store_true",
+        help="boot from EL3 with TrustZone and EL2 enabled (secure=on,virtualization=on)",
+    )
     return parser.parse_args()
 
 
@@ -54,10 +59,14 @@ def main():
         print(f"test_qemu: FAIL: ELF not found: {args.elf}", file=sys.stderr)
         return 1
 
+    machine = f"virt,gic-version={args.gic_version}"
+    if args.secure:
+        machine += ",secure=on,virtualization=on"
+
     cmd = [
         args.qemu,
         "-machine",
-        f"virt,gic-version={args.gic_version}",
+        machine,
         "-cpu",
         "cortex-a53",
         "-m",
@@ -131,7 +140,11 @@ def main():
         print("--------------------------------", file=sys.stderr)
         return 1
 
-    print(f"test_qemu: PASS (GICv{args.gic_version}, matched {len(EXPECTED_LINES)} expected lines)")
+    suffix = ", EL3 secure boot" if args.secure else ""
+    print(
+        f"test_qemu: PASS (GICv{args.gic_version}{suffix}, "
+        f"matched {len(EXPECTED_LINES)} expected lines)"
+    )
     return 0
 
 

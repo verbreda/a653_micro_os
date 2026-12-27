@@ -45,6 +45,7 @@ runs directly from QEMU `-kernel`.
 See `docs/architecture.md`, `docs/porting.md`, and `docs/api.md` for the
 architectural overview, porting contract, and API lifecycle rules. The same
 material is mirrored under `wiki/` for publication to the GitHub Wiki.
+API symbols in headers are documented with Doxygen-style `/** ... */` comments.
 
 | Path | Purpose |
 | --- | --- |
@@ -78,7 +79,10 @@ material is mirrored under `wiki/` for publication to the GitHub Wiki.
 | `wiki/` | GitHub Wiki page sources (Home, API, architecture, porting, build, CI) |
 | `tests/` | ELF, QEMU smoke, and host queue unit tests |
 | `linker.ld` | RAM layout, sections, stacks, entry point |
-| `Makefile` | Cross-build, QEMU run/debug, test, format, and lint targets |
+| `Doxyfile` | Doxygen configuration for API documentation generation |
+| `LICENSE` | MIT license text |
+| `NOTICE.md` | License summary, third-party attributions, and AI usage notice |
+| `Makefile` | Cross-build, QEMU run/debug, test, format, docs, and lint targets |
 
 ## Memory Map and Linker Layout
 
@@ -88,6 +92,7 @@ The linker script places the image in RAM starting at `0x40000000`:
 | --- | --- | --- |
 | `.boot` / `.text` / `.vectors` | `0x40000000` | Entry is `_boot`; vector table is 2 KiB aligned |
 | `.rodata`, `.data`, `.bss` | Follows text | `.bss` and `.sbss` are zeroed by `crt0.S` |
+| `.mmu_tables` | Follows bss | 4 KiB-aligned, NOLOAD L1 translation table initialized by `boot.S` (not cleared by `crt0.S`) |
 | `.stack` | Follows bss | EL3/EL2/EL1/EL0 stacks with reserved guard bands below each stack; EL1 and EL0 default to 16 KiB each |
 | `_end` | End of image | |
 
@@ -100,14 +105,18 @@ point `_boot`.
 
 1. QEMU starts execution at `_boot` in `arch/aarch64/boot.S`.
 2. Only core 0 continues; secondary cores loop on `wfi`.
-3. The code inspects `CurrentEL`:
-   - EL3: sets `SCR_EL3.NS`/`RW`, enters EL2, then continues.
+3. `boot.S` masks DAIF early, then inspects `CurrentEL`:
+   - EL3: sets `GICD_CTLR.DS` (GICv3) to collapse the GIC to a single security
+     state, sets `SCR_EL3` for a non-secure EL2 AArch64 entry (including HVC
+     enable), enters EL2, then continues.
    - EL2: sets `HCR_EL2.RW`, `CPTR_EL2`, `CNTHCTL_EL2`, and `CNTVOFF_EL2`,
      then enters EL1h with interrupts masked.
    - EL1: continues directly to `InitEL1`.
 4. `InitEL1` installs the vector table (`VBAR_EL1`), enables FP/SIMD access
    (`CPACR_EL1`), sets up `SP_EL1` (handler/main stack) and `SP_EL0`
-   (initial task stack), disables the MMU, and invalidates caches.
+   (initial task stack), invalidates caches/TLBs, builds minimal identity-mapped
+   1GB level-1 block translation tables (device MMIO window + normal RAM at
+   `0x40000000`), and enables the MMU and instruction/data caches.
 5. Execution transfers to `_startup` in `crt0.S`, which clears `.sbss` and
    `.bss`, then calls `main()`.
 6. `main()` calls `platform_init()`, initializes the scheduler (including the
@@ -227,6 +236,10 @@ each task, and a task must call `task_uses_fpu()` (or
 `portTASK_USES_FLOATING_POINT()`) before executing FP/SIMD instructions. Context
 switches skip the 0x210-byte FPU frame area for tasks that never opt in.
 
+Scheduler-critical APIs validate usage (`sched_init` double init/order,
+`sched_start` preconditions, yield/sleep from invalid contexts, and
+`sched_show()` before init).
+
 ## Timer and Timekeeping
 
 `kernel/timer.c` uses the ARM architected virtual timer:
@@ -249,8 +262,9 @@ switches skip the 0x210-byte FPU frame area for tasks that never opt in.
 - `timer_sleep(seconds)` and `timer_msleep(milliseconds)` block the current task via
   `sched_sleep_until_ticks()`.
 
-The timer PPI is IRQ 27 on QEMU `virt`, configured level-sensitive with a low
-priority (`0xF0`) and priority mask `0xFF`.
+The timer PPI is IRQ 27 on QEMU `virt`, configured level-sensitive with
+priority `CONFIG_GIC_TIMER_PRIORITY` and default CPU priority mask
+`CONFIG_GIC_PRIORITY_MASK_DEFAULT`.
 
 ## Interrupt Controller
 
@@ -299,7 +313,6 @@ and completion writes `ICC_EOIR1_EL1`.
 - `uart_putc()` waits for the transmit FIFO flag at offset `0x18`, then writes
   the character data register.
 - `uart_puts()` writes a null-terminated string.
-- `uart_puthex()` prints a 64-bit value in hexadecimal.
 - `_putchar()` connects the tiny `printf` implementation to the UART.
 - `_write()` provides a stdout/stderr-style byte writer.
 
@@ -316,7 +329,7 @@ Requirements:
 - `aarch64-linux-gnu-gcc` cross toolchain
 - `make`
 - `qemu-system-aarch64`
-- `clang-format` / `cppcheck` for optional lint targets
+- `clang-format`, `cppcheck`, and `doxygen` for optional lint/docs targets
 
 Build (default GICv2):
 
@@ -349,6 +362,21 @@ qemu-system-aarch64 -machine virt,gic-version=2 -cpu cortex-a53 -m 1G \
 
 For a GICv3 build, use `-machine virt,gic-version=3`.
 
+To exercise the EL3 boot path with TrustZone enabled, QEMU must also expose
+EL2 (disabled by default on `virt`), so add `secure=on,virtualization=on`:
+
+```sh
+qemu-system-aarch64 -machine virt,gic-version=3,secure=on,virtualization=on \
+  -cpu cortex-a53 -m 1G -serial stdio -nographic -nodefaults \
+  -kernel build/gic3/kernel.elf
+```
+
+The EL3 path fully brings up interrupts only with GICv3: it programs
+`GICD_CTLR.DS` from EL3 so the non-secure EL1 driver can own the timer PPI.
+QEMU's GICv2 model has no `DS` control, so a `gic-version=2,secure=on` boot
+reaches EL1 and runs the scheduler but does not receive timer interrupts;
+this configuration is not supported.
+
 Debug with GDB:
 
 ```sh
@@ -374,7 +402,9 @@ configurations (`build/gic2/kernel.elf` and `build/gic3/kernel.elf`), checks
 each ELF structure (static link, entry point, required symbols, 2 KiB-aligned
 vector table), and runs a QEMU smoke test for GICv2 (`virt,gic-version=2`) and
 GICv3 (`virt,gic-version=3`) that verifies scheduler priority order and
-periodic task wakeups.
+periodic task wakeups. `make test-secure` additionally boots the GICv3 image
+from EL3 with `secure=on,virtualization=on` (skipped when QEMU lacks the
+`virtualization` machine property).
 
 Formatting and static analysis:
 
@@ -382,13 +412,16 @@ Formatting and static analysis:
 make format        # apply clang-format to source and headers
 make format-check  # verify formatting without modifying files
 make cppcheck      # run cppcheck static analysis
-make lint          # format-check + cppcheck
+make asm-syntax    # syntax-check AArch64 assembly files
+make docs          # generate Doxygen API docs into build/docs
+make lint          # format-check + cppcheck + asm-syntax
 ```
 
 CI/CD workflows live in `.github/workflows/`:
 
-- `ci.yml` checks formatting, runs `cppcheck`, builds and tests both GIC
-  variants plus the host unit test, then uploads build artifacts.
+- `ci.yml` checks formatting, runs `cppcheck`, checks assembly syntax,
+  generates Doxygen API docs, builds and tests both GIC variants plus the host
+  unit test, then uploads build artifacts.
 - `release.yml` runs on `v*` tags, builds and tests both GIC variants, packages
   the ELF/disassembly/source bundle with SHA-256 checksums, and creates a
   GitHub release with the generated assets.
@@ -470,6 +503,7 @@ documentation for every prototype.
 - `void gic_disable_int(irq_no irq)`
 - `void gic_enable_int(irq_no irq)`
 - `void gic_clear_pending(irq_no irq)`
+- `void gic_set_priority_mask(uint32_t mask)` / `uint32_t gic_get_priority_mask(void)`
 
 ### UART (`drivers/uart.h`)
 
@@ -477,7 +511,7 @@ documentation for every prototype.
 - `bool uart_try_getc(char *c)`
 - `void uart_putc(const char c)`
 - `void uart_puts(const char *s)`
-- `void uart_puthex(uint64_t n)`
+
 - `void _putchar(char c)`
 - `int _write(int file, const char *ptr, int len)`
 
@@ -490,7 +524,7 @@ documentation for every prototype.
 
 ### AArch64 register accessors (`arch/aarch64/aarch64.h`)
 
-- `uint32_t aarch64_get_cntfrq_el0(void)` / `void aarch64_set_cntfrq_el0(uint32_t)`
+- `uint32_t aarch64_get_cntfrq_el0(void)`
 - `uint64_t aarch64_get_cntvct_el0(void)`
 - `uint64_t aarch64_get_cntv_cval_el0(void)` / `void aarch64_set_cntv_cval_el0(uint64_t)`
 - `uint32_t aarch64_get_cntv_ctl(void)`
@@ -511,7 +545,8 @@ documentation for every prototype.
 - Timer tick rate and time slice are compile-time configuration values.
 - GIC support is selected at build time; only one driver (GICv2 or GICv3) is
   linked into a given image.
-- MMU and caches remain disabled after boot.
+- MMU and caches are enabled with a minimal QEMU `virt`-specific identity
+  mapping; other boards require their own translation-table setup.
 - Faults other than SVC yield are treated as fatal, print exception registers
   through the panic path, and halt the CPU.
 - UART output locking masks IRQs for the duration of a console write rather
@@ -521,12 +556,34 @@ documentation for every prototype.
 
 ## License
 
-This project is licensed under the MIT License; see `LICENSE` for the full text.
-Every file carries an `SPDX-License-Identifier: MIT` header.
+This project is licensed under the MIT License; see [`LICENSE`](LICENSE) for the
+full text. Every file carries an `SPDX-License-Identifier: MIT` header. A
+consolidated summary of the license, third-party attributions, and the AI usage
+notice is in [`NOTICE.md`](NOTICE.md).
 
 Third-party code included under the same MIT license:
 
 - `lib/printf/printf.c` and `lib/printf/printf.h`: Copyright (c) 2014-2019
   Marco Paland, PALANDesign Hannover, Germany (MIT). The original copyright
   and license notice in those files is retained verbatim.
+
+---
+
+## AI Usage Notice
+
+This project was developed with the assistance of AI coding tools and large
+language models, spanning source code, assembly, build scripts, tests, and
+documentation.
+
+- All AI-assisted output is reviewed and tested by human maintainers before it
+  is committed, and the project's automated checks (`make lint`, `make test`)
+  run on every change in CI.
+- AI tools and models are not authors or copyright holders; copyright in the
+  project as a whole is held by the project's human contributors, as stated in
+  [`LICENSE`](LICENSE).
+- AI-assisted output may contain errors and should be evaluated with the same
+  care as any other software provided under the MIT License.
+
+This notice is provided for transparency and does not alter the project's
+licensing terms.
 

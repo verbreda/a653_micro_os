@@ -53,8 +53,6 @@ extern "C"
 /** Fill pattern used for unallocated task-stack words and canary checks. */
 #define TASK_STACK_FILL_PATTERN ((StackType_t)0xA5A5A5A5A5A5A5A5ULL)
 
-#define portSTACK_GROWTH (-1)
-#define portTICK_PERIOD_MS ((TickType_t)1000 / configTICK_RATE_HZ)
 #define portBYTE_ALIGNMENT 16
 #define portPOINTER_SIZE_TYPE uint64_t
 
@@ -115,12 +113,12 @@ typedef struct TCB_s
 
     char pcTaskName[configMAX_TASK_NAME_LEN];
 
-    struct TCB_s *pPrev;
     struct TCB_s *pNext;
     uint32_t priority;
     uint64_t wakeTimeTicks;
-    uint64_t cpuTimeTicks;  /**< Cumulative ticks spent running. */
-    uint64_t runStartTicks; /**< Tick count when the task last became running. */
+    uint64_t cpuTimeTicks;              /**< Cumulative ticks spent running. */
+    uint64_t runStartTicks;             /**< Tick count when the task last became running. */
+    uint32_t criticalSavedPriorityMask; /**< Saved GIC PMR for outer critical section. */
     TaskState_t state;
 } TCB_t, *TaskHandle_t;
 

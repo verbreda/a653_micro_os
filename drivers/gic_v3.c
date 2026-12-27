@@ -21,6 +21,7 @@
  * ========================================================================== */
 #include <stdint.h>
 #include "board.h"
+#include "config.h"
 #include "exception.h"
 #include "gic.h"
 #include "gic_v3.h"
@@ -88,7 +89,8 @@ static void gic_v3_cpu_interface_init(void)
     __asm__ volatile("msr ICC_SRE_EL1, %0" ::"r"(sre) : "memory");
     __asm__ volatile("isb" ::: "memory");
 
-    __asm__ volatile("msr ICC_PMR_EL1, %0" ::"r"((uint64_t)GICV3_PMR_PRIO_MIN) : "memory");
+    __asm__ volatile("msr ICC_PMR_EL1, %0" ::"r"((uint64_t)CONFIG_GIC_PRIORITY_MASK_DEFAULT)
+                     : "memory");
     __asm__ volatile("msr ICC_BPR1_EL1, %0" ::"r"((uint64_t)0) : "memory");
     __asm__ volatile("msr ICC_IGRPEN1_EL1, %0" ::"r"((uint64_t)1) : "memory");
     __asm__ volatile("isb" ::: "memory");
@@ -130,7 +132,8 @@ static void gic_v3_redistributor_init(void)
     gic_mmio_write32(sgi + GICV3_GICR_IGROUPR0_OFFSET, 0xFFFFFFFFU);
 
     /* Set the timer PPI priority (higher numeric value = lower priority). */
-    gic_mmio_write8(sgi + GICV3_GICR_IPRIORITYR0_OFFSET + TIMER_IRQ, GICV3_TIMER_PRIORITY);
+    gic_mmio_write8(sgi + GICV3_GICR_IPRIORITYR0_OFFSET + TIMER_IRQ,
+                    (uint8_t)CONFIG_GIC_TIMER_PRIORITY);
 
     /* Configure the timer PPI as level-sensitive (ICFGR1 covers PPIs 16-31). */
     shift = (uint32_t)(TIMER_IRQ - 16) * 2U;
@@ -257,4 +260,17 @@ void gic_clear_pending(irq_no irq)
     uint32_t bit = (uint32_t)irq % 32U;
     gic_mmio_write32(gicd + GICV3_GICD_ICPENDR_OFFSET + (index * 4U), 1U << bit);
     __asm__ volatile("dsb sy" ::: "memory");
+}
+
+void gic_set_priority_mask(uint32_t mask)
+{
+    __asm__ volatile("msr ICC_PMR_EL1, %0" ::"r"((uint64_t)(mask & 0xFFU)) : "memory");
+    __asm__ volatile("isb" ::: "memory");
+}
+
+uint32_t gic_get_priority_mask(void)
+{
+    uint64_t pmr;
+    __asm__ volatile("mrs %0, ICC_PMR_EL1" : "=r"(pmr));
+    return (uint32_t)(pmr & 0xFFU);
 }

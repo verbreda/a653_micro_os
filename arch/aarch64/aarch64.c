@@ -57,11 +57,6 @@ uint32_t aarch64_get_cntfrq_el0(void)
     return cntfrq_el0;
 }
 
-void aarch64_set_cntfrq_el0(uint32_t cntfrq_el0)
-{
-    __asm__ __volatile__("msr CNTFRQ_EL0, %0\n\t" : : "r"(cntfrq_el0) : "memory");
-}
-
 /* CNTVCT_EL0, Counter-timer Virtual Count register
     Holds the 64-bit virtual count value.
 */

@@ -30,13 +30,20 @@ jobs:
             qemu-system-arm \
             python3 \
             clang-format \
-            cppcheck
+            cppcheck \
+            doxygen
 
       - name: Check formatting
         run: make format-check
 
       - name: Static analysis
         run: make cppcheck
+
+      - name: Assembly syntax check
+        run: make asm-syntax
+
+      - name: Generate API docs
+        run: make docs
 
       - name: Build kernel
         run: make clean && make

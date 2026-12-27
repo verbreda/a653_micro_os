@@ -13,13 +13,16 @@
  *      EL1 executes AArch64 code and can use the virtual timer and FP/SIMD.
  *   3. Install the exception vector table, enable FP/SIMD in CPACR_EL1,
  *      configure the handler stack (SP_EL1) and initial stack (SP_EL0).
- *   4. Disable the MMU and invalidate instruction/data caches.
+ *   4. Invalidate stale TLB/cache state, build identity-mapped translation
+ *      tables, and enable the MMU and instruction/data caches.
  *   5. Jump to _startup in crt0.S to clear .bss and call main().
  *
  * Interrupts are intentionally left masked at the end of this file.  The
  * scheduler starts the first task with ERET, which restores the task's saved
  * PSTATE (including unmasked IRQs).
  */
+
+#include "board.h"
 
 /* Exported symbols. */
 .global _prestart                 /* Legacy alias kept for compatibility. */
@@ -57,6 +60,10 @@ NotCore0Forever:
     b        NotCore0Forever
 
 Core0Continue:
+    /* Mask DAIF early so EL transitions and early init run with IRQs/FIQs off. */
+    msr      DAIFSet, #0xF
+    isb
+
     /*
      * CurrentEL[3:2] encodes the exception level:
      *   0b0100 = EL1, 0b1000 = EL2, 0b1100 = EL3.
@@ -69,14 +76,34 @@ Core0Continue:
 
 /*
  * EL3 entry path.
- * Configure SCR_EL3 so that EL2 is non-secure and AArch64, then ERET into
- * InEl2 at EL2h with DAIF masked.  SPSR_EL3 = 0x3C9 selects EL2h (M[3:0]=9)
- * and masks D, A, I and F.
+ * Put the GICv3 into a single security state (GICD_CTLR.DS = 1) while we can
+ * still make secure accesses, then configure SCR_EL3 so that EL2 is
+ * non-secure and AArch64, and ERET into InEl2 at EL2h with DAIF masked.
+ * SPSR_EL3 = 0x3C9 selects EL2h (M[3:0]=9) and masks D, A, I and F.
  */
 InEl3:
+#if defined(GIC_VERSION) && (GIC_VERSION == 3)
+    /*
+     * Put the GICv3 into a single security state (GICD_CTLR.DS = 1) before
+     * leaving EL3.  With TrustZone enabled the GIC resets with every interrupt
+     * owned by the secure state, so the later non-secure EL1 driver could not
+     * configure or receive the timer PPI.  DS = 1 is a one-way transition and
+     * must be performed from the secure state.
+     */
+    ldr      x1, =GIC_BASE            /* GIC distributor base. */
+    ldr      w0, [x1]                 /* GICD_CTLR. */
+    tbnz     w0, #6, GicSecurityDisabled  /* Already single security state. */
+    mov      w0, #(1 << 6)            /* GICD_CTLR.DS = 1. */
+    str      w0, [x1]
+    dsb      sy
+GicSecurityDisabled:
+#endif
     mov      x0, #(1 << 0)            /* SCR_EL3.NS = 1 (non-secure). */
     orr      x0, x0, #(1 << 10)       /* SCR_EL3.RW = 1 (EL2 executes AArch64). */
+    orr      x0, x0, #(1 << 8)        /* SCR_EL3.HCE = 1 (HVC enabled). */
+    /* SCR_EL3.SMD (bit 7) remains 0 so SMC is enabled. */
     msr      scr_el3, x0
+    isb
     adr      x0, InEl2
     msr      elr_el3, x0
     mov      x0, #0x3C9               /* EL2h, all interrupt classes masked. */
@@ -152,7 +179,7 @@ InitEL1:
     ldr      x2, =EL0_stack
     msr      sp_el0, x2
 
-    /* Disable the MMU and data/instruction caches (SCTLR_EL1.M = 0). */
+    /* Keep MMU/caches disabled during early setup. */
     mov      x1, #0x0
     msr      SCTLR_EL1, x1
     isb
@@ -160,11 +187,16 @@ InitEL1:
     /* Invalidate all stage-1 translation entries and the instruction cache. */
     tlbi     VMALLE1
     ic       IALLU
+    dsb      nsh
+    isb
 
-    /* Invalidate data caches by set/way before handing off to C code. */
+    /* Invalidate data caches by set/way before enabling MMU/caches. */
     bl       invalidate_dcaches
     dsb      sy
     isb
+
+    /* Set up identity-mapped translation tables and enable MMU/caches. */
+    bl       mmu_enable
 
     /* Enter crt0.S: clear BSS and call main().  This call should not return. */
     bl       _startup
@@ -251,5 +283,80 @@ invalidateCaches_next_level:
 
 invalidateCaches_end:
     ret
+
+/*
+ * mmu_enable
+ *
+ * Build a minimal identity-mapped AArch64 translation table for the QEMU virt
+ * address space and enable the MMU and caches.
+ *
+ * Mapping (4KB granule, 1GB level-1 block entries):
+ *   0x00000000 - 0x3FFFFFFF  Device-nGnRE (MMIO, including GIC/UART)
+ *   0x40000000 - 0x7FFFFFFF  Normal memory, Inner/Outer Write-Back cacheable
+ *
+ * Translation tables live in a separate NOLOAD .mmu_tables section so crt0.S
+ * does not zero them after the MMU is enabled.
+ */
+    .balign 16
+mmu_enable:
+    /* Zero L1 table. */
+    adrp     x0, __mmu_l1_table
+    add      x0, x0, :lo12:__mmu_l1_table
+    mov      x2, #(4096 / 16)
+1:
+    stp      xzr, xzr, [x0], #16
+    subs     x2, x2, #1
+    b.ne     1b
+
+    adrp     x1, __mmu_l1_table
+    add      x1, x1, :lo12:__mmu_l1_table
+
+    /*
+     * L1[0]: 0x00000000-0x3FFFFFFF Device-nGnRE MMIO window.
+     * L1[1]: 0x40000000-0x7FFFFFFF Normal WB-WA RAM (QEMU virt RAM base).
+     */
+    mov      x3, #0x1
+    orr      x3, x3, #(1 << 2)        /* AttrIndx = 1 (Device) */
+    orr      x3, x3, #(1 << 10)       /* AF */
+    str      x3, [x1]
+
+    mov      x3, #0x40000000
+    orr      x3, x3, #0x1             /* Valid + Block */
+    orr      x3, x3, #(1 << 10)       /* AF */
+    orr      x3, x3, #(3 << 8)        /* SH = inner shareable */
+    str      x3, [x1, #8]
+
+    /* MAIR: index0 = Normal WB-WA (0xFF), index1 = Device-nGnRE (0x04). */
+    ldr      x0, =0x00000000000004FF
+    msr      mair_el1, x0
+
+    /* TCR: T0SZ=32 (32-bit VA), 4KB granule, NC/NS walks, EPD1=1. */
+    mov      x0, #32                  /* T0SZ */
+    orr      x0, x0, #(1 << 23)       /* EPD1 */
+    msr      tcr_el1, x0
+
+    msr      ttbr0_el1, x1
+    msr      ttbr1_el1, xzr
+    dsb      ish
+    isb
+    tlbi     vmalle1
+    dsb      ish
+    isb
+
+    /* Enable MMU and caches. */
+    mrs      x0, sctlr_el1
+    orr      x0, x0, #(1 << 0)        /* M */
+    orr      x0, x0, #(1 << 2)        /* C */
+    orr      x0, x0, #(1 << 12)       /* I */
+    bic      x0, x0, #(1 << 1)        /* A */
+    msr      sctlr_el1, x0
+    isb
+    ret
+
+    .section .mmu_tables,"aw",@nobits
+    .balign 4096
+    .global __mmu_l1_table
+__mmu_l1_table:
+    .skip 4096
 
 .end

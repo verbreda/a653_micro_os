@@ -60,12 +60,6 @@ bool uart_try_getc(char *c);
 void uart_putc(const char c);
 
 /**
- * @brief Transmit a 64-bit value as a hexadecimal string on UART0.
- * @param n Value to print in the form 0xXXXXXXXXXXXXXXXX.
- */
-void uart_puthex(uint64_t n);
-
-/**
  * @brief Transmit a null-terminated string on UART0.
  * @param s String to transmit.
  */

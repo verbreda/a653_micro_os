@@ -41,3 +41,12 @@ image.
   scheduler startup.
 - Timer and sleep helpers convert between ticks and milliseconds using
   `CONFIG_TICK_RATE_HZ`. Blocking deadlines are stored internally in ticks.
+
+## GIC priorities and critical-section masking
+
+- `CONFIG_GIC_TIMER_PRIORITY` — GIC priority assigned to the timer PPI.
+- `CONFIG_GIC_CRITICAL_PRIORITY_MASK` — CPU priority mask programmed by
+  `task_enter_critical()` (priority numbers greater than or equal to this mask
+  are blocked; higher-priority interrupts remain deliverable).
+- `CONFIG_GIC_PRIORITY_MASK_DEFAULT` — uncritical CPU priority mask (default
+  allows all interrupt priorities).

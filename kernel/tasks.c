@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include "task.h"
 #include "config.h"
+#include "gic.h"
 #include "panic.h"
 #include "port.h"
 #include "sched.h"
@@ -21,17 +22,15 @@
  * ========================================================================== */
 #define portEL1 ((StackType_t)0x04)
 #define portSP_EL0 ((StackType_t)0x00)
-#define portSP_ELx ((StackType_t)0x01)
 #define portINITIAL_PSTATE (portEL1 | portSP_EL0)
 
 /*
- * Context frame size, in StackType_t words:
- *   Q0-Q31 (64), FPCR/FPSR (2), FPU-flag/critical-nesting (2),
- *   ELR/SPSR (2), X0-X30 + pad (32)
+ * Context frame size/layout, in StackType_t words. Keep in sync with
+ * arch/aarch64/portASM.S and kernel/port.h.
  */
-#define INITIAL_FRAME_WORDS 102u
-#define INITIAL_FRAME_FPU_FLAG_INDEX 66u
-#define INITIAL_FRAME_CRITICAL_INDEX 67u
+#define INITIAL_FRAME_WORDS PORT_CONTEXT_FRAME_WORDS
+#define INITIAL_FRAME_FPU_FLAG_INDEX PORT_CONTEXT_FRAME_FPU_FLAG_INDEX
+#define INITIAL_FRAME_CRITICAL_INDEX PORT_CONTEXT_FRAME_CRITICAL_INDEX
 #define INITIAL_FRAME_ELR_INDEX 68u
 #define INITIAL_FRAME_SPSR_INDEX 69u
 #define INITIAL_FRAME_X30_INDEX 70u
@@ -113,12 +112,12 @@ TaskHandle_t task_create(const char *name, uint32_t prio, TaskFunction_t pxTaskC
     pNewTask->pxTopOfStack = NULL;
     pNewTask->pxStack = (StackType_t *)puxStackBuffer;
     pNewTask->pxStackTop = &pNewTask->pxStack[uxStackDepth];
-    pNewTask->pPrev = NULL;
     pNewTask->pNext = NULL;
     pNewTask->priority = prio;
     pNewTask->wakeTimeTicks = 0;
     pNewTask->cpuTimeTicks = 0;
     pNewTask->runStartTicks = 0;
+    pNewTask->criticalSavedPriorityMask = CONFIG_GIC_PRIORITY_MASK_DEFAULT;
     pNewTask->state = TASK_STATE_READY;
 
     for (size_t i = 0; i < configMAX_TASK_NAME_LEN; i++)
@@ -386,8 +385,27 @@ void task_enter_critical(void)
                   "task_enter_critical called from interrupt context");
 #endif
 
-    DISABLE_INTERRUPTS();
+    /* Mask lower/equal-priority interrupts via the GIC priority mask while
+     * keeping higher-priority interrupts deliverable. Use DAIF as a local
+     * guard around nesting/mask updates on this single-core system. */
+    __asm__ volatile("msr daifset, #2" ::: "memory");
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+
+    if (ullCriticalNesting == 0ULL)
+    {
+        uint32_t saved = gic_get_priority_mask();
+        if (g_pRunningTask != NULL)
+        {
+            g_pRunningTask->criticalSavedPriorityMask = saved;
+        }
+        gic_set_priority_mask(CONFIG_GIC_CRITICAL_PRIORITY_MASK);
+    }
     ullCriticalNesting++;
+
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+    __asm__ volatile("msr daifclr, #2" ::: "memory");
 }
 
 void task_exit_critical(void)
@@ -395,13 +413,25 @@ void task_exit_critical(void)
     KERNEL_ASSERT(ullCriticalNesting > 0ULL,
                   "task_exit_critical without matching task_enter_critical");
 
-    if (ullCriticalNesting > 0)
+    __asm__ volatile("msr daifset, #2" ::: "memory");
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+
+    if (ullCriticalNesting > 0ULL)
     {
         ullCriticalNesting--;
-
-        if (ullCriticalNesting == 0)
+        if (ullCriticalNesting == 0ULL)
         {
-            ENABLE_INTERRUPTS();
+            uint32_t restore = CONFIG_GIC_PRIORITY_MASK_DEFAULT;
+            if (g_pRunningTask != NULL)
+            {
+                restore = g_pRunningTask->criticalSavedPriorityMask;
+            }
+            gic_set_priority_mask(restore);
         }
     }
+
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+    __asm__ volatile("msr daifclr, #2" ::: "memory");
 }

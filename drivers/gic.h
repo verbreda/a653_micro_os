@@ -9,7 +9,7 @@
  * INCLUDES
  * ========================================================================== */
 #if !defined(_BOARD_H)
-#error "Include board.h before this header file."
+#include "board.h"
 #endif /* !_BOARD_H */
 
 #include <stdint.h>
@@ -78,6 +78,19 @@ void gic_enable_int(irq_no irq);
  * @param irq Interrupt ID whose pending bit is cleared.
  */
 void gic_clear_pending(irq_no irq);
+
+/**
+ * @brief Set the CPU interface interrupt priority mask.
+ * @param mask Priority mask value; interrupts with priority number >= mask
+ *        are masked (subject to GIC implementation rules).
+ */
+void gic_set_priority_mask(uint32_t mask);
+
+/**
+ * @brief Read the CPU interface interrupt priority mask.
+ * @return Current priority mask value.
+ */
+uint32_t gic_get_priority_mask(void);
 
 #ifdef __cplusplus
 }

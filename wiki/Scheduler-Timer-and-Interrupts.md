@@ -33,7 +33,8 @@ Ready tasks are stored in a priority-ordered singly linked queue
   `task_set_priority()`
 - stack canary/overflow checking
 - FP/SIMD opt-in (`task_uses_fpu()`)
-- critical-section nesting (`task_enter_critical()`/`task_exit_critical()`)
+- per-task critical-section nesting and saved GIC priority mask
+  (`task_enter_critical()`/`task_exit_critical()`)
 
 The idle task cannot be deleted or suspended. A task returning from its entry
 function enters a panic trap rather than returning to address zero.

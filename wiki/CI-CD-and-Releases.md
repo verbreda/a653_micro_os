@@ -10,9 +10,10 @@ Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
 `.github/workflows/ci.yml` runs on pushes to `main`, pull requests, and manual
 dispatch:
 
-1. Install AArch64 cross toolchain, QEMU, Python, `clang-format`, and `cppcheck`
+1. Install AArch64 cross toolchain, QEMU, Python, `clang-format`, `cppcheck`, and `doxygen`
 2. `make format-check`
 3. `make cppcheck`
+3a. `make asm-syntax` and `make docs`
 4. `make clean && make`
 5. `make test` (host queue test, ELF checks, GICv2 QEMU test, GICv3 QEMU test)
 6. Upload kernel ELF and disassembly artifacts for the default build, GICv2,

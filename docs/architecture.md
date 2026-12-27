@@ -62,6 +62,18 @@ After a long interrupt-masked section, `timer_handler()` clamps the next timer
 compare value relative to `CNTVCT_EL0` and accounts for missed ticks instead of
 generating a back-to-back interrupt storm.
 
+Boot code masks DAIF early, brings up EL3/EL2 to EL1 as needed, builds minimal
+identity-mapped 1GB level-1 block translation tables for QEMU `virt` MMIO and
+RAM (in a NOLOAD `.mmu_tables` section outside `.bss`), and enables the MMU and
+caches before entering C startup. On a GICv3 TrustZone boot the EL3 path first
+sets `GICD_CTLR.DS` so the non-secure EL1 driver can configure the timer PPI;
+QEMU's GICv2 model has no `DS` control, so `gic-version=2,secure=on` boots to
+EL1 but does not deliver timer interrupts.
+
+Critical sections use a GIC CPU priority mask (`CONFIG_GIC_CRITICAL_PRIORITY_MASK`)
+so higher-priority interrupts can remain deliverable, while scheduler/task-queue
+operations use `sched_lock()`/`sched_unlock()` for local IRQ masking.
+
 ## Exceptions and diagnostics
 
 Unhandled synchronous exceptions, FIQs, and SErrors panic with `ESR_EL1`,

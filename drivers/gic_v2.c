@@ -7,6 +7,7 @@
  * ========================================================================== */
 #include <stdint.h>
 #include "board.h"
+#include "config.h"
 #include "exception.h"
 #include "gic.h"
 #include "gic_v2.h"
@@ -19,20 +20,16 @@ static void gic_v2_init_cpu_interface(void)
 {
     uint32_t pending_irq;
 
-    /* Disable CPU interface */
+    /* Disable CPU interface while configuring. */
     *REG_GIC_GICC_CTLR = GICC_CTLR_DISABLE;
 
-    /* Set the priority level as the lowest priority */
-    /* Note: Higher priority corresponds to a lower Priority field value in the GIC_PMR.
-     * In addition to this, writing 255 to the GICC_PMR always sets it to the
-     * largest supported priority field value.
-     */
-    *REG_GIC_GICC_PMR = GICC_PMR_PRIO_MIN;
+    /* Accept interrupts at all priority levels by default. */
+    *REG_GIC_GICC_PMR = CONFIG_GIC_PRIORITY_MASK_DEFAULT;
 
-    /* Handle all of interrupts in a single group */
+    /* Binary point 0: no preemption grouping in this minimal setup. */
     *REG_GIC_GICC_BPR = GICC_BPR_NO_GROUP;
 
-    /* Clear all of the active interrupts */
+    /* Drain any pending/active interrupt acknowledges before enabling. */
     for (;;)
     {
         uint32_t iar = *REG_GIC_GICC_IAR;
@@ -44,7 +41,7 @@ static void gic_v2_init_cpu_interface(void)
         *REG_GIC_GICC_EOIR = pending_irq;
     }
 
-    /* Enable CPU interface */
+    /* Enable CPU interface (Group 0). */
     *REG_GIC_GICC_CTLR = GICC_CTLR_ENABLE;
 }
 
@@ -52,35 +49,46 @@ static void gic_v2_init_distributor(void)
 {
     int32_t i, regs_nr;
 
-    /* Disable distributor */
+    /* Disable distributor while configuring. */
     *REG_GIC_GICD_CTLR = GIC_GICD_CTLR_DISABLE;
 
-    /* Disable all IRQs */
+    /* Disable all IRQs. */
     regs_nr = (GIC_INT_MAX + GIC_GICD_INT_PER_REG - 1) / GIC_GICD_INT_PER_REG;
     for (i = 0; regs_nr > i; ++i)
+    {
         *REG_GIC_GICD_ICENABLER(i) = ~((uint32_t)(0));
+    }
 
-    /* Clear all pending IRQs */
+    /* Clear pending state for SPIs/PPIs we may configure. */
     regs_nr = (GIC_INT_MAX + GIC_GICD_INT_PER_REG - 1) / GIC_GICD_INT_PER_REG;
     for (i = 0; regs_nr > i; ++i)
+    {
         *REG_GIC_GICD_ICPENDR(i) = ~((uint32_t)(0));
+    }
 
-    /* Set all of interrupt priorities as the lowest priority */
+    /* Set all interrupt priorities to lowest (highest numeric value). */
     regs_nr = (GIC_INT_MAX + GIC_GICD_IPRIORITY_PER_REG - 1) / GIC_GICD_IPRIORITY_PER_REG;
     for (i = 0; regs_nr > i; i++)
+    {
         *REG_GIC_GICD_IPRIORITYR(i) = ~((uint32_t)(0));
+    }
 
-    /* Set target of all of shared peripherals to processor 0 */
+    /* Set target of shared peripherals (SPIs) to CPU interface 0. */
     for (i = GIC_INTNO_SPI0 / GIC_GICD_ITARGETSR_PER_REG;
          ((GIC_INT_MAX + (GIC_GICD_ITARGETSR_PER_REG - 1)) / GIC_GICD_ITARGETSR_PER_REG) > i; ++i)
+    {
         *REG_GIC_GICD_ITARGETSR(i) = (uint32_t)GIC_GICD_ITARGETSR_CORE0_TARGET_BMAP;
+    }
 
-    /* Set trigger type for all peripheral interrupts level triggered */
-    for (i = GIC_INTNO_PPI0 / GIC_GICD_ICFGR_PER_REG;
+    /* Configure SPI trigger type as level-sensitive. PPI config is banked/RO on
+     * some implementations and is configured per-interrupt where needed. */
+    for (i = GIC_INTNO_SPI0 / GIC_GICD_ICFGR_PER_REG;
          (GIC_INT_MAX + (GIC_GICD_ICFGR_PER_REG - 1)) / GIC_GICD_ICFGR_PER_REG > i; ++i)
+    {
         *REG_GIC_GICD_ICFGR(i) = GIC_GICD_ICFGR_LEVEL;
+    }
 
-    /* Enable distributor */
+    /* Enable distributor. */
     *REG_GIC_GICD_CTLR = GIC_GICD_CTLR_ENABLE;
 }
 
@@ -175,18 +183,16 @@ void gic_eoi(irq_no irq)
     *REG_GIC_GICC_EOIR = (uint32_t)irq;
 }
 
-/* Initialize GICv2 IRQ controller.
- * RyanYao: 2018/07/20
- *    Assumes the current access is security because GICD_CTLR.DS is 0b0 and
- *    we can access it.
+/* Initialize GICv2 IRQ controller for QEMU virt.
+ * Assumes non-secure Group 0 access is available in the current environment.
  */
 void gic_initialize(void)
 {
     gic_v2_init_distributor();
     gic_v2_init_cpu_interface();
     gic_v2_config(TIMER_IRQ, GIC_GICD_ICFGR_LEVEL);
-    gic_v2_set_priority(TIMER_IRQ, 0xF0U); /* Low priority, above priority mask */
-    gic_v2_set_target(TIMER_IRQ, 0x1);     /* processor 0 */
+    gic_v2_set_priority(TIMER_IRQ, CONFIG_GIC_TIMER_PRIORITY);
+    gic_v2_set_target(TIMER_IRQ, 0x1U); /* processor 0 */
     gic_clear_pending(TIMER_IRQ);
     gic_enable_int(TIMER_IRQ);
 }
@@ -206,4 +212,16 @@ int gic_find_pending_irq(irq_no *irqp)
 
     *irqp = id;
     return IRQ_FOUND;
+}
+
+void gic_set_priority_mask(uint32_t mask)
+{
+    *REG_GIC_GICC_PMR = (uint32_t)(mask & 0xFFU);
+    __asm__ volatile("dsb sy" ::: "memory");
+    __asm__ volatile("isb" ::: "memory");
+}
+
+uint32_t gic_get_priority_mask(void)
+{
+    return (uint32_t)(*REG_GIC_GICC_PMR & 0xFFU);
 }

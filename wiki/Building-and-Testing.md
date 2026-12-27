@@ -11,7 +11,7 @@ Copyright (c) 2024-2026 David Verbree and a653_micro_os contributors
 - GNU `make`
 - `qemu-system-aarch64`
 - `python3`
-- Optional lint tools: `clang-format`, `cppcheck`
+- Optional lint/docs tools: `clang-format`, `cppcheck`, `doxygen`
 
 ## Build
 
@@ -46,6 +46,20 @@ make debug
 make connect_debug
 ```
 
+To exercise the EL3 boot path with TrustZone enabled, pass
+`secure=on,virtualization=on` to QEMU (EL2 is disabled by default on `virt`):
+
+```sh
+qemu-system-aarch64 -machine virt,gic-version=3,secure=on,virtualization=on \
+  -cpu cortex-a53 -m 1G -serial stdio -nographic -nodefaults \
+  -kernel build/kernel.elf
+```
+
+This works only with a GICv3 build: the EL3 path sets `GICD_CTLR.DS` so the
+non-secure EL1 driver can own the timer PPI. QEMU's GICv2 model has no `DS`
+control, so `gic-version=2,secure=on` boots to EL1 but receives no timer
+interrupts.
+
 ## Tests
 
 ```sh
@@ -64,7 +78,9 @@ make test
    `panic_fatal`, and `platform_init`.
 3. **QEMU smoke tests** — `tests/test_qemu.py` boots both GICv2 and GICv3
    images and verifies scheduler priority ordering, task output, and timer
-   wakeups.
+   wakeups. `test-secure` additionally boots the GICv3 image from EL3 with
+   `secure=on,virtualization=on` (skipped when QEMU lacks the `virtualization`
+   machine property).
 
 Targeted commands:
 
@@ -72,6 +88,7 @@ Targeted commands:
 make test-host
 make test-gic2
 make test-gic3
+make test-secure
 ```
 
 ## Formatting and static analysis
@@ -80,7 +97,9 @@ make test-gic3
 make format        # apply clang-format to source and headers
 make format-check  # verify formatting without modifying files
 make cppcheck      # static analysis with cppcheck
-make lint          # format-check + cppcheck
+make asm-syntax    # syntax-check AArch64 assembly files
+make docs          # generate Doxygen API docs into build/docs
+make lint          # format-check + cppcheck + asm-syntax
 ```
 
 `-Wall -Wextra` is enabled for the cross build. The current tree builds with no

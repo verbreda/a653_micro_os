@@ -22,6 +22,7 @@ LD = ${CROSS}-gcc
 OBJDUMP = ${CROSS}-objdump
 QEMU ?= qemu-system-aarch64
 PYTHON ?= python3
+QEMU_TIMEOUT ?= 15
 HOST_CC ?= cc
 HOST_CFLAGS ?= -Wall -Wextra -Werror -Iinclude -Ikernel
 
@@ -99,7 +100,7 @@ run:
 	$(MAKE) $(BUILD_DIR)/$(IMAGE)
 	$(QEMU) -machine ${MACHINE},gic-version=$(GIC_VERSION) -cpu ${CPU} -m 1G -serial stdio -nographic -nodefaults -kernel $(BUILD_DIR)/$(IMAGE)
 
-test: test-host test-gic2 test-gic3
+test: test-host test-gic2 test-gic3 test-secure
 
 test-host: $(HOST_TEST)
 	$(HOST_TEST)
@@ -110,11 +111,22 @@ $(HOST_TEST): tests/test_task_queue.c kernel/task_queue.c kernel/task_queue.h in
 
 test-gic2:
 	$(MAKE) BUILD_DIR=build/gic2 GIC_VERSION=2
-	ELF=build/gic2/kernel.elf GIC_VERSION=2 QEMU=$(QEMU) PYTHON=$(PYTHON) ./tests/run_tests.sh
+	ELF=build/gic2/kernel.elf GIC_VERSION=2 QEMU=$(QEMU) PYTHON=$(PYTHON) \
+		QEMU_TIMEOUT=$(QEMU_TIMEOUT) ./tests/run_tests.sh
 
 test-gic3:
 	$(MAKE) BUILD_DIR=build/gic3 GIC_VERSION=3
-	ELF=build/gic3/kernel.elf GIC_VERSION=3 QEMU=$(QEMU) PYTHON=$(PYTHON) ./tests/run_tests.sh
+	ELF=build/gic3/kernel.elf GIC_VERSION=3 QEMU=$(QEMU) PYTHON=$(PYTHON) \
+		QEMU_TIMEOUT=$(QEMU_TIMEOUT) ./tests/run_tests.sh
+
+# Boot from EL3 with TrustZone + EL2 (QEMU virt disables EL2 by default).
+test-secure: test-gic3
+	@if $(QEMU) -machine virt,help 2>/dev/null | grep -q 'virtualization=<bool>'; then \
+		$(PYTHON) ./tests/test_qemu.py --elf build/gic3/kernel.elf --qemu $(QEMU) \
+			--gic-version 3 --secure --timeout $(QEMU_TIMEOUT); \
+	else \
+		echo "test_secure: SKIP (QEMU lacks the virtualization machine property)"; \
+	fi
 
 debug:
 	echo "Run: gdb-multiarch and target remote localhost:1234"
@@ -137,9 +149,19 @@ format-check:
 cppcheck:
 	$(CPPCHECK) $(CPPCHECK_FLAGS) $(SRC_DIRS)
 
-lint: format-check cppcheck
+asm-syntax:
+	$(CC) $(CFLAGS) $(INCLUDES) -x assembler-with-cpp -c arch/aarch64/boot.S -o $(BUILD_DIR)/.asmcheck_boot.o
+	$(CC) $(CFLAGS) $(INCLUDES) -x assembler-with-cpp -c arch/aarch64/crt0.S -o $(BUILD_DIR)/.asmcheck_crt0.o
+	$(CC) $(CFLAGS) $(INCLUDES) -x assembler-with-cpp -c arch/aarch64/asm_vectors.S -o $(BUILD_DIR)/.asmcheck_vectors.o
+	$(CC) $(CFLAGS) $(INCLUDES) -x assembler-with-cpp -c arch/aarch64/portASM.S -o $(BUILD_DIR)/.asmcheck_port.o
+	@rm -f $(BUILD_DIR)/.asmcheck_*.o
 
-.PHONY: all run test test-host test-gic2 test-gic3 debug connect_debug clean format \
-	format-check cppcheck lint
+docs:
+	doxygen Doxyfile
+
+lint: format-check cppcheck asm-syntax
+
+.PHONY: all run test test-host test-gic2 test-gic3 test-secure debug connect_debug clean format \
+	format-check cppcheck asm-syntax docs lint
 
 -include $(DEPFILES)

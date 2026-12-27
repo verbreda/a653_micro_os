@@ -27,7 +27,7 @@ for QEMU `virt` and the Cortex-A53 CPU.
 - Configurable GICv2/GICv3 interrupt controller drivers
 - Architected virtual timer (`CNTV`) tick with missed-tick clamping
 - PL011 UART console and freestanding `printf` implementation
-- ELF/QEMU tests, host task-queue unit tests, formatting, and static analysis
+- ELF/QEMU tests, host task-queue unit tests, formatting, static analysis, and Doxygen API docs
 
 ## Startup sequence
 
@@ -65,4 +65,15 @@ make lint
 ```
 
 Requires `aarch64-linux-gnu-gcc`, `qemu-system-aarch64`, `python3`, and
-optionally `clang-format` and `cppcheck` for lint targets.
+optionally `clang-format`, `cppcheck`, and `doxygen` for lint/docs targets.
+
+## License and AI usage
+
+This project is licensed under the MIT License; see the repository `LICENSE`
+for the full text. A consolidated summary of the license, third-party
+attributions, and the AI usage notice is in `NOTICE.md`.
+
+The project was developed with the assistance of AI coding tools and large
+language models; all such output is reviewed and tested by human maintainers
+before it is committed. AI tools and models are not authors or copyright
+holders.

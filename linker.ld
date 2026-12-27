@@ -72,6 +72,14 @@ SECTIONS
         __bss_end__ = .;
     } > ram
 
+    /* Translation tables are initialized by boot.S before MMU enable and must
+     * not be zeroed by crt0 after the MMU is on. */
+    .mmu_tables (NOLOAD) : {
+        . = ALIGN(4096);
+        *(.mmu_tables)
+        . = ALIGN(4096);
+    } > ram
+
     /*
      * Exception stacks with guard bands.  Stacks grow downward toward their
      * `_elX_stack_end` symbols; the guard region sits immediately below the

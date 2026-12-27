@@ -56,12 +56,6 @@ void aarch64_enable_cntv(void);
 uint32_t aarch64_get_cntfrq_el0(void);
 
 /**
- * @brief Write the system counter frequency register (CNTFRQ_EL0).
- * @param cntfrq_el0 Counter frequency in Hz.
- */
-void aarch64_set_cntfrq_el0(uint32_t cntfrq_el0);
-
-/**
  * @brief Read the virtual counter value register (CNTVCT_EL0).
  * @return Current 64-bit virtual counter value.
  */

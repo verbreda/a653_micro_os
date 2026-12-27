@@ -108,13 +108,14 @@ through `panic_fatal()` and halts.
 
 ### `void task_enter_critical(void)`
 
-Mask IRQs and increment critical-section nesting. Asserts if called with IRQs
-already masked or from an interrupt handler.
+Raise the GIC CPU interrupt-priority mask (`CONFIG_GIC_CRITICAL_PRIORITY_MASK`)
+and increment critical-section nesting, saving the previous per-task mask.
+Asserts if called with IRQs already masked or from an interrupt handler.
 
 ### `void task_exit_critical(void)`
 
-Decrement critical-section nesting and unmask IRQs when it reaches zero.
-Asserts on underflow.
+Decrement critical-section nesting and restore the saved priority mask when it
+reaches zero. Asserts on underflow.
 
 ## Scheduler API (`include/sched.h`)
 
@@ -264,6 +265,15 @@ Enable the specified interrupt in the distributor or redistributor.
 
 Clear the pending state of the specified interrupt.
 
+### `void gic_set_priority_mask(uint32_t mask)`
+
+Set the CPU interface interrupt priority mask (GICv2 `GICC_PMR`, GICv3
+`ICC_PMR_EL1`).
+
+### `uint32_t gic_get_priority_mask(void)`
+
+Return the current CPU interface interrupt priority mask.
+
 ## UART API (`drivers/uart.h`)
 
 ### `uint64_t uart_lock(void)`
@@ -290,10 +300,6 @@ Transmit one character on UART0, waiting for FIFO readiness.
 
 Read a character from UART0 if the receive FIFO is not empty. Returns `true`
 when a character was stored in `*c`, or `false` when no input is available.
-
-### `void uart_puthex(uint64_t n)`
-
-Transmit a 64-bit value as `0xXXXXXXXXXXXXXXXX`.
 
 ### `void uart_puts(const char *s)`
 
@@ -324,7 +330,6 @@ Fatal SError handler; reports exception registers through `panic_fatal()`.
 - `void aarch64_disable_cntv(void)` — disable the virtual timer.
 - `void aarch64_enable_cntv(void)` — enable the virtual timer.
 - `uint32_t aarch64_get_cntfrq_el0(void)` — read the counter frequency.
-- `void aarch64_set_cntfrq_el0(uint32_t cntfrq_el0)` — write the counter frequency.
 - `uint64_t aarch64_get_cntvct_el0(void)` — read the virtual counter value.
 - `uint64_t aarch64_get_cntv_cval_el0(void)` — read the timer compare value.
 - `void aarch64_set_cntv_cval_el0(uint64_t cntv_cval_el0)` — write the timer compare value.

@@ -30,6 +30,11 @@ extern volatile uint64_t ullPortTaskHasFPUContext; /**< Non-zero if current task
 struct TCB_s;
 extern struct TCB_s *g_pRunningTask; /**< Currently running task control block. */
 
+/* Context frame layout shared with portASM.S and tasks.c. */
+#define PORT_CONTEXT_FRAME_WORDS 102u
+#define PORT_CONTEXT_FRAME_CRITICAL_INDEX 67u
+#define PORT_CONTEXT_FRAME_FPU_FLAG_INDEX 66u
+
 /* ==========================================================================
  * PROTOTYPES
  * ========================================================================== */

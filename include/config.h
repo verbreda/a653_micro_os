@@ -29,6 +29,15 @@
 /* Timer ticks between time-slice reschedule requests. */
 #define CONFIG_TIME_SLICE_TICKS 1u
 
+/* GIC interrupt priorities (lower numeric value = higher logical priority).
+ * Timer uses a maskable priority; critical sections raise PMR to mask timer and
+ * lower-priority interrupts while allowing higher-priority IRQs (< mask). */
+#define CONFIG_GIC_TIMER_PRIORITY 0x80U
+/* Critical sections mask interrupts with priority number >= this value. */
+#define CONFIG_GIC_CRITICAL_PRIORITY_MASK 0x80U
+/* Default/non-critical CPU interface priority mask (allows all priorities). */
+#define CONFIG_GIC_PRIORITY_MASK_DEFAULT 0xFFU
+
 /* Enable runtime assertions and API lifecycle checks. */
 #ifndef CONFIG_ENABLE_ASSERTIONS
 #define CONFIG_ENABLE_ASSERTIONS 1
