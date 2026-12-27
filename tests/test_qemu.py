@@ -7,7 +7,8 @@
 Boots the kernel under QEMU and verifies that:
   * scheduler initialization prints the expected ready-task priority order,
   * the shell task starts and announces its prompt,
-  * the three demo tasks run in priority order on startup,
+  * the highest-priority demo task (Task 3) runs before the lower-priority
+    tasks, and both lower-priority tasks (Task 1 and Task 2) run,
   * no error diagnostic is printed.
 
 The test exits as soon as all expected lines have been observed (or fails on
@@ -22,11 +23,18 @@ import sys
 import time
 
 
-EXPECTED_LINES = [
+# Lines that must appear in this exact order.
+EXPECTED_ORDERED = [
     "Running task: (scheduler not started)",
     'Ready tasks: "Shell", "Task3", "Task1", "Task2", "IdleTask",',
     "Shell ready. Type 'help' for commands.",
     "Task 3 started",
+]
+
+# Lines that must each appear somewhere after the ordered prefix. Task 1 and
+# Task 2 share the same priority, so their relative startup order is not
+# deterministic (it depends on tick timing) and must not be asserted.
+EXPECTED_ANY = [
     "Task 1 started",
     "Task 2 started",
 ]
@@ -89,12 +97,16 @@ def main():
     fd = proc.stdout.fileno()
 
     data = bytearray()
-    matched = 0
+    aligned = 0
+    found_any = set()
     cursor = 0
     deadline = time.monotonic() + args.timeout
 
+    def all_found():
+        return aligned >= len(EXPECTED_ORDERED) and len(found_any) >= len(EXPECTED_ANY)
+
     try:
-        while matched < len(EXPECTED_LINES) and time.monotonic() < deadline:
+        while not all_found() and time.monotonic() < deadline:
             if proc.poll() is not None and not select.select([fd], [], [], 0)[0]:
                 break
 
@@ -108,12 +120,15 @@ def main():
 
             data.extend(chunk)
             text = data.decode("utf-8", errors="replace")
-            while matched < len(EXPECTED_LINES):
-                pos = text.find(EXPECTED_LINES[matched], cursor)
+            while aligned < len(EXPECTED_ORDERED):
+                pos = text.find(EXPECTED_ORDERED[aligned], cursor)
                 if pos < 0:
                     break
-                cursor = pos + len(EXPECTED_LINES[matched])
-                matched += 1
+                cursor = pos + len(EXPECTED_ORDERED[aligned])
+                aligned += 1
+            for line in EXPECTED_ANY:
+                if line not in found_any and line in text[cursor:]:
+                    found_any.add(line)
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -130,20 +145,22 @@ def main():
         print(output, file=sys.stderr)
         return 1
 
-    if matched < len(EXPECTED_LINES):
-        print(
-            f"test_qemu: FAIL: timed out waiting for {EXPECTED_LINES[matched]!r}",
-            file=sys.stderr,
-        )
+    if not all_found():
+        if aligned < len(EXPECTED_ORDERED):
+            missing = EXPECTED_ORDERED[aligned]
+        else:
+            missing = next(line for line in EXPECTED_ANY if line not in found_any)
+        print(f"test_qemu: FAIL: timed out waiting for {missing!r}", file=sys.stderr)
         print("---- captured serial output ----", file=sys.stderr)
         print(output, file=sys.stderr)
         print("--------------------------------", file=sys.stderr)
         return 1
 
+    total = len(EXPECTED_ORDERED) + len(EXPECTED_ANY)
     suffix = ", EL3 secure boot" if args.secure else ""
     print(
         f"test_qemu: PASS (GICv{args.gic_version}{suffix}, "
-        f"matched {len(EXPECTED_LINES)} expected lines)"
+        f"matched {total} expected lines)"
     )
     return 0
 
