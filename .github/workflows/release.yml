@@ -50,6 +50,7 @@ jobs:
             build/gic3/kernel.elf \
             build/gic3/kernel.list \
             LICENSE \
+            NOTICE.md \
             README.md \
             TODO.md \
             Makefile \
