@@ -149,7 +149,7 @@ format-check:
 cppcheck:
 	$(CPPCHECK) $(CPPCHECK_FLAGS) $(SRC_DIRS)
 
-asm-syntax:
+asm-syntax: | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(INCLUDES) -x assembler-with-cpp -c arch/aarch64/boot.S -o $(BUILD_DIR)/.asmcheck_boot.o
 	$(CC) $(CFLAGS) $(INCLUDES) -x assembler-with-cpp -c arch/aarch64/crt0.S -o $(BUILD_DIR)/.asmcheck_crt0.o
 	$(CC) $(CFLAGS) $(INCLUDES) -x assembler-with-cpp -c arch/aarch64/asm_vectors.S -o $(BUILD_DIR)/.asmcheck_vectors.o
